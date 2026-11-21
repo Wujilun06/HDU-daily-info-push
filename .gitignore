@@ -27,6 +27,10 @@ local.properties
 *.apk
 *.aar
 app/build/
+# Android 签名密钥库与口令（绝不允许入库；release 出包前若新建请确认仍被忽略）
+*.jks
+*.keystore
+keystore.properties
 
 # 环境变量与密钥
 .env
@@ -55,6 +59,9 @@ private_config.json
 
 # 本地登录二维码 / 页面截图（由 login 生成，非隐私但无需入库）
 weread_login_*.png
+
+# 明文 Cookie 临时中转文件（Copy as cURL 粘贴用，绝不入库）
+wechat_lite_test/cookie_curl.txt
 
 # 运行日志（保持本地，不入库）
 daily_digest/*.txt

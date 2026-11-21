@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">HDU 信息整合</string>
+    <string name="title_activity_main">HDU 信息整合</string>
+    <string name="package_name">com.hdu.digest</string>
+    <string name="custom_url_scheme">com.hdu.digest</string>
+</resources>

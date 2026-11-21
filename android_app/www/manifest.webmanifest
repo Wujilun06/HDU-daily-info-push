@@ -1,0 +1,9 @@
+{
+  "name": "HDU 信息整合",
+  "short_name": "HDU 整合",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#f5f6f8",
+  "theme_color": "#2563eb",
+  "description": "杭电计算机学院官网文章每日推送"
+}

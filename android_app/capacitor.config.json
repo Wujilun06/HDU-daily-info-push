@@ -1,0 +1,9 @@
+{
+  "appId": "com.hdu.digest",
+  "appName": "HDU 信息整合",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {}
+}
