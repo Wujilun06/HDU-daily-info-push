@@ -1,220 +1,152 @@
-# HDU-daily-info-push（每日信息整合推送）
+<div align="center">
 
-一个本地运行的「每日信息聚合器」：定时抓取**杭电计算机学院官网各板块**的新文章，
-自动按板块分类、生成简短摘要，并产出可在电脑/手机浏览器直接打开的自包含网页（含「前往原文」按钮）。
-同时提供安卓工程（WebView 壳），加载同一份网页，每日更新无需重新打包。
+# 杭电每日信息整合推送
 
-> 仓库：`https://github.com/Wujilun06/HDU-daily-info-push`
-> 运行入口在 `daily_digest/` 子目录，详细的运行/部署手册见 `daily_digest/README.md`。
+在 Android 手机上汇总杭电计算机学院八个栏目的文章，按发布日期筛选，并在每天有新文章时发送本地通知。
 
----
+<p>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Wujilun06/HDU-daily-info-push" alt="软件许可证 MIT" /></a>
+</p>
 
-## 1. 简介
+<p>
+  <a href="#安装">安装</a> ·
+  <a href="#使用">使用</a> ·
+  <a href="#网页预览">网页预览</a> ·
+  <a href="#添加数据源">添加数据源</a> ·
+  <a href="#常见问题">常见问题</a>
+</p>
 
-- **用途**：把分散在「杭电计算机学院官网各板块」的每日更新，
-  集中成一份带分类、带摘要、带原文链接的信息页，方便快速浏览。
-- **多端可用**：生成的是单个 `index.html`（自包含，CSS/JS 内联），电脑/手机浏览器直接打开，
-  也可通过局域网/内网穿透供手机访问，或作为 PWA 添加到主屏幕。
-- **规则 + LLM 混合摘要**：配置了 API Key 用大模型做摘要，没有则自动回退到免费离线抽取式摘要。
-- **完全本地**：数据不出本机，可离线运行（demo 模式）。
-- **官网需经 WebVPN**：杭电计算机学院官网（`cs.hdu.edu.cn`）校外/家宽访问会被**深信服（Sangfor）WebVPN** 网关拦截，
-  需在 `private_config.json` 配置 `webvpn_cookie`（浏览器登录 WebVPN 后取得的会话，有效期约 1 年）。
-  `webvpn_backend.py` 负责把目标 URL 改写成 `https-<host>-<port>.webvpn.hdu.edu.cn` 代理主机形式并带上会话，
-  列表页与文章详情页均经此通道抓取。
-- **公众号通道（可选）**：`mp_backend.py` 提供基于微信公众平台后台的公众号文章抓取能力
-  （需在 `private_config.json` 配置 `mp_token`/`mp_cookies`），目前**未接入主流程 `main.py`**，按需启用。
+</div>
 
-> ⚠️ **现状注记（2026-10-15）**
-> - 本仓库根目录的 `daily_digest/` 子目录**当前不在磁盘上**（换盘迁移时未搬，git 仍跟踪其 29 个文件，可 `git restore daily_digest/` 恢复）；其中 `mp_backend.py` 公众平台 `appmsg` 通道因 `ret=200013` 频控已废弃，**不要继续投入**。
-> - 公众号抓取目前的实际可用尝试在 **`wechat_lite_test/`**（方案①：个人微信 cookie + `profile_ext` 读指定号），详见该子目录 `README.md`。脚本**不执行任何登录**，cookie 由用户抓包取得后填入 `private_config.json`。
+## 目录
 
----
+- [安全](#安全)
+- [背景](#背景)
+- [安装](#安装)
+- [使用](#使用)
+- [网页预览](#网页预览)
+- [添加数据源](#添加数据源)
+- [开发与验证](#开发与验证)
+- [常见问题](#常见问题)
+- [致谢](#致谢)
+- [贡献](#贡献)
+- [许可证](#许可证)
 
-## 2. 原理
+## 安全
 
-### 2.1 用到的编程语言与第三方库
+- 在应用内手动登录学校 WebVPN。客户端将会话保存在设备上，Android 端无需 private_config.json。不要在源码、日志、截图或反馈中附上账号、Cookie 和验证码。
+- **仅使用可信的学校栏目。** 添加自定义源前核对域名和 HTTPS 地址，避免将会话信息发送给第三方。使用公网直连前应先确认请求已隔离登录凭据。
+- 应用需要联网。后台任务涉及唤醒、开机后恢复调度和电池优化设置。Android 13 及以上还需允许通知。可以先手动刷新，再决定是否开启后台提醒。
 
-| 类别 | 内容 |
-|------|------|
-| 编程语言 | **Python 3.11+**（本项目未使用 3.13 的新特性，3.11 即可） |
-| 核心依赖 | `requests`（抓取）、`pyyaml`（配置）、`beautifulsoup4`(bs4)（列表解析）、`openai`（可选，摘要） |
-| 浏览器兜底 | `playwright` + Chromium（部分官网板块需要浏览器渲染时可用） |
+## 背景
 
-### 2.2 数据流与工作原理
+主入口是 [android_app](android_app/)。Kotlin 在设备上读取栏目列表，Capacitor 6 把文章传给 WebView，WorkManager 负责后台调度。日常使用无需在电脑上运行抓取服务。
 
-```
-信息源(config.yaml)
-   │
-   └─ website_html  ──► fetcher 拉取官网列表页 HTML ──► 按板块分类
-        │
-        ▼
-   main.py：去重 → classifier 关键词分类 → summarizer 摘要（LLM 可插拔）
-        │
-        ▼
-   generator.py：渲染自包含 output/index.html（含「前往原文」按钮）
-        │
-        ▼
-   serve.py（局域网）/ scheduler.py（定时）/ 任务计划程序（每天 08:00、20:00）
-```
+旧版 `daily_digest/` 流程已移除。[iOS 移植评估](iOS_移植可行性评估.md)记录了平台限制。独立的[公众号实验](wechat_lite_test/README.md)不参与 APK 构建。
 
-- 官网各板块列表页（如 `https://cs.hdu.edu.cn/<栏目ID>/list.htm`）规律稳定，
-  `fetcher.fetch_website_html` 用 BeautifulSoup 解析 `<li>` 列表项，取 `<a>` 标题/链接与日期，
-  按源声明的 `category` 定类。
-- **WebVPN 通道**：`cs.hdu.edu.cn` 在**校外/家宽网络**会被 WebVPN 网关重定向到登录页，直接抓取只会拿到登录壳。
-  `webvpn_backend.py` 侦测到 `cs.hdu.edu.cn` 等内网域名时，自动将 URL 改写为
-  `https-cs-hdu-edu-cn-443.webvpn.hdu.edu.cn/<path>` 并携带 `private_config.json` 中的 `webvpn_cookie`
-  会话；`content_extract.fetch_html` 同样接入该通道，故文章详情页抓取也走代理。
-- 摘要：`summarizer.summarize` 有 API Key 走 LLM，无则抽取式兜底（取正文前几句），完全免费离线。
+## 安装
 
----
+### 依赖
 
-## 3. 具体实现方式
+- Git、Node.js 和 npm。使用仓库中的 `package-lock.json` 安装 Capacitor 依赖。
+- JDK 17、Android SDK Platform 34 和 Android 构建工具。可使用 Android Studio 管理 SDK，连接设备时还需 Platform Tools。
+- 工程使用 Android Gradle Plugin 8.2.1、Kotlin 1.9.24 和 Gradle 8.2.1。最低 SDK 为 22。
 
-### 3.1 目录结构
+### 构建调试包
 
-```
-每日信息整合推送/
-├── README.md                 # 本文件（项目总览 + 维护手册）
-├── private_config.json       # 【隐私，gitignore】公众号公众平台登录态(可选) + LLM api_key(可选)
-├── private_config.example.json  # 【入库模板】占位符，复制为 private_config.json 后填真实值
-├── .gitignore                # 仅忽略 private_config.json（单一隐私文件约定）
-├── daily_digest/             # 运行核心
-│   ├── README.md             # 运行级详细手册（安装/配置/运行/手机查看）
-│   ├── config.yaml           # 主配置：信息源 / 分类规则 / LLM / 调度
-│   ├── main.py               # 主程序（--once 抓取一次 / --demo 离线样例）
-│   ├── scheduler.py          # 进程内定时循环
-│   ├── serve.py              # 本地静态服务器（局域网访问）
-│   ├── fetcher.py            # 多源抓取分发（website_html / website_rss / wechat_rss / wechat_manual）
-│   ├── classifier.py         # 关键词规则分类
-│   ├── summarizer.py         # 摘要（LLM 可插拔 + 抽取式兜底）
-│   ├── content_extract.py    # 正文/标题提取（已接入 WebVPN 通道）
-│   ├── webvpn_backend.py     # 深信服 WebVPN 代理通道：URL 改写 + 会话注入
-│   ├── generator.py          # 渲染自包含 index.html
-│   ├── mp_backend.py         # 【可选】微信公众平台后台通道（未接入主流程，按需启用）
-│   ├── run_mp_login.py       # 【可选】公众平台扫码登录，写入 mp_token/mp_cookies
-│   ├── private_config.py     # 单一隐私文件读写模块
-│   ├── run.bat               # Windows 任务计划程序调用的一键运行脚本
-│   ├── requirements.txt
-│   ├── manual_links.txt      # 手动导入链接（每行一个 URL）
-│   ├── tests/                # 测试与调试脚本
-│   └── output/index.html     # 每次运行生成的网页
-├── wechat_lite_test/         # 【公众号方案①】个人微信 cookie 通道（profile_ext 读指定号）
-│   ├── scraper.py            # 抓取库 + CLI（读 private_config.json，无登录/扫码）
-│   ├── run.py                # 配置驱动一键抓取多个账号并出报告
-│   ├── analyzer.py           # 通用 Markdown 报告生成
-│   └── README.md             # 取 cookie/__biz 的方法 + 填 private_config.json 指引
-└── android/                  # WebView 壳工程（加载 serve.py 提供的网址）
+以下命令在 Windows PowerShell 中运行。
+
+```powershell
+git clone https://github.com/Wujilun06/HDU-daily-info-push.git
+cd HDU-daily-info-push\android_app
+npm ci
+npm run sync
 ```
 
-### 3.2 关键模块与扩展点
+**首次构建先检查 [Gradle Wrapper 配置](android_app/android/gradle/wrapper/gradle-wrapper.properties)。** 当前 `distributionUrl` 指向开发机的本地压缩包。若本机没有该文件，将这一行改为对应的官方分发地址，或指向本机已校验的同版本 ZIP。
 
-- **`fetcher.py` 的 `DISPATCH` 表**：新增抓取类型，只需写一个 `fetch_xxx(source)` 函数并注册进
-  `DISPATCH`，主流程即自动调用，无需改动 `main.py`。
-- **`config.yaml` 的 `sources`**：每个源可单独 `enabled: true/false`。新增官网板块 = 复制一个
-  `website_html` 源、改 `url` 与 `category`。
-- **`classifier.py`**：按「关键词命中」顺序匹配，靠前的优先；`keywords: []` 的类作兜底。
-  换成零样本分类模型（如 bge-m3 / 本地小模型）只需替换该模块。
-- **`summarizer.py`**：`summarize(article, llm_cfg)` 有 API Key 走 LLM，无则抽取式兜底。
-  `api_key` 从 `private_config.json` 读取（见第 4 节），不在 `config.yaml` 留密钥。
-
-### 3.3 运行（速览，详见 `daily_digest/README.md`）
-
-```bash
-cd daily_digest
-python -m venv venv && venv\Scripts\activate && pip install -r requirements.txt
-
-# 官网抓取需要 WebVPN 会话（见第 4 节配置 webvpn_cookie）：
-python main.py --once      # 按 config 真实抓取一次（官网各板块，经 WebVPN）
-python main.py --demo      # 用内置样例离线跑通（无需联网）
-python serve.py 8080       # 局域网查看
+```properties
+distributionUrl=https\://services.gradle.org/distributions/gradle-8.2.1-all.zip
 ```
 
----
+通过 Android Studio 指定 SDK，或设置本机的 `ANDROID_HOME`。在 `android_app` 下继续执行：
 
-## 4. 可能用到的隐私权限和私人内容
+```powershell
+cd android
+.\gradlew.bat assembleDebug
+adb install -r .\app\build\outputs\apk\debug\app-debug.apk
+```
 
-本项目采用「**单一隐私文件**」约定：所有隐私集中存放在仓库根目录的 **`private_config.json`**，
-该文件已被 `.gitignore` 忽略，**绝不进入仓库、也不被自动同步**。所有需要隐私的步骤都从这一份文件读取，
-不再有零散的 `*.cookies.json` / `.env` / 单独的 key 文件。
+最后一步需要已授权 USB 调试的设备。也可以将 APK 复制到手机安装。分发正式包前单独配置签名，密钥库和本机配置留在本地。
 
-| 隐私内容 | 用途 | 如何获得 | 是否必需 |
-|----------|------|----------|----------|
-| **WebVPN 会话 Cookie**（`webvpn_cookie`） | 抓杭电官网（cs.hdu.edu.cn）**校外/家宽**访问必需 | 浏览器登录 `webvpn.hdu.edu.cn` 后，从 DevTools 复制任意 `cs.hdu.edu.cn` 请求的 Cookie（含 `webvpn-token` 与 `JSESSIONID`），整段填入 | **是（校外运行时）**；校内网络可省略 |
-| **HDU 学号 / 密码**（`hdu_username` / `hdu_password`，可选） | 用于未来实现「编程登录自动续期 WebVPN 会话」 | 手动填入 `private_config.json` | 否（当前未做自动登录，仅作储备） |
-| **大模型 API Key**（`llm_api_key`，可选） | 生成更优质的摘要 | 手动填入 `private_config.json`；留空则自动使用免费离线摘要 | 否 |
-| **微信公众平台登录态**（`mp_token` / `mp_cookies`，可选） | 启用 `mp_backend.py` 公众号通道 | 运行 `run_mp_login.py` 扫码登录后自动写入 | 否（当前未接入主流程，且该通道已因 `200013` 频控废弃） |
-| **个人微信会话 Cookie**（`wechat_cookie` + `wechat_biz`，或 `wechat_accounts` 列表，可选） | 启用 `wechat_lite_test/` 公众号方案①：用个人微信会话读指定公众号历史文章 | 在微信客户端侧抓包（Fiddler/Charles/HttpCanary）取得 `profile_ext` 请求的 `Cookie` 与 `__biz`，填入 `private_config.json` | 否（按需启用；cookie 短命，每次抓需重新取得） |
+## 使用
 
-**准备步骤**（官网抓取，校外环境）：
-1. `cp private_config.example.json private_config.json`
-2. 浏览器登录 `https://webvpn.hdu.edu.cn/` → 打开 `https://cs.hdu.edu.cn/6738/list.htm` →
-   DevTools（F12）→ Network → 复制该请求的 Cookie 请求头（含 `webvpn-token=...; JSESSIONID=...`）→
-   完整填入 `private_config.json` 的 `webvpn_cookie` 字段。
-3. （可选）填 `llm_api_key` 启用 LLM 摘要。
+1. 启动应用，在设置中确认 WebVPN 状态。按提示登录后等待静默刷新。
+2. 首页默认显示今天发布的文章。切换到「全部」或选择日期范围，再按栏目或关键词缩小范围，点击「前往原文」打开学校页面。
+3. 手动刷新查看新增篇数。回到前台时会静默刷新。会话失效时先重新登录。
+4. 在设置中开启每日通知并选择时间，默认 09:00。WorkManager 按周期调度，系统省电策略可能让实际执行时间推迟。
 
-> 注：`webvpn-token` 是 JWT，**有效期约 1 年**；过期后重新登录并更新 `webvpn_cookie` 即可。
-> 校内网络（已直连 cs.hdu.edu.cn）可省略此 cookie。
+**手动刷新与每日通知的数字含义不同。** 假设今天第一次读到两篇昨天的公告和一篇今天的新闻，手动刷新会报告新增 3 篇，「今天」列表和每日通知只计 1 篇。当天没有文章时不发文章通知。
 
-**安全底线**：
-- `private_config.json` 已在 `.gitignore`，绝不要 `git add`。
-- 推送前用 `git status` 确认无敏感文件被跟踪；若曾误提交，立即作废对应凭证并改写历史后强制推送。
+## 网页预览
 
----
+只想检查搜索、分类和日期筛选时，可在仓库根目录用 Python 3 启动静态预览：
 
-## 5. 项目部署 / 开发过程中遇到的问题及解决方案（真实记录）
+```powershell
+python -m http.server 8000 --bind 127.0.0.1 --directory android_app/www
+```
 
-以下均为完善本项目时**实际踩过的坑**，后续维护可直接对照排查。
+打开 `http://127.0.0.1:8000/`，选择「全部」查看 [articles.json](android_app/www/articles.json) 中的静态数据。浏览器缺少原生桥接，无法验证 WebVPN、后台抓取和系统通知。
 
-1. **微信读书通道被风控（-2041 / -2014 / -2003）且无法稳定抓取**
-   - 现象：`urllib` 请求频繁返回 `-2041`（账号/IP 风控）或 `-2014`（限频），账号级风控长期不解除。
-   - 结论：微信读书（weread.qq.com）通道已弃用，相关代码（`wechat_weread.py`、`run_login.py`、
-     `retry_weread.py` 等）已全部删除。
-   - 替代：`mp_backend.py` 走微信公众平台后台接口（mp.weixin.qq.com），与 weread 是两套独立接口，
-     不受 -2041 影响；但该接口同样存在 `ret=200013` 频率控制，需低频调用，目前未接入主流程。
-2. **搜狗微信搜索（type=2）作为备用源不稳定**
-   - 现象：按号名搜能捞出文章，但按相关度排序而非时间排序、收录有延迟，且反爬验证码重；
-     部分未认证院系号会被更火的主号埋没。
-   - 结论：搜狗通道（`sogou_backend.py`、`sogou_seen.json`）已删除，未纳入正式 pipeline。
-3. **隐私文件曾被误提交到 GitHub（高危）**
-   - 解决：退出登录作废凭证 → 补 `.gitignore` → 重写远端历史彻底抹除，
-     并收敛为「单一 `private_config.json` 约定」。
-4. **Git 推送时 SSH 无法解析域名**
-   - 现象：Git Bash（MSYS）自带 `ssh` 因缺少 `resolv.conf` 无法解析 `github.com`。
-   - 解决：用 Windows 自带 OpenSSH 推送：`git config --global core.sshCommand "C:/Windows/System32/OpenSSH/ssh.exe"`；
-     本机统一走 `C:\Windows\System32\OpenSSH\ssh.exe -o StrictHostKeyChecking=accept-new`。
-5. **含中文的 PowerShell 脚本解析失败**
-   - 现象：`.ps1` 在 Windows PowerShell 5.1 下因无 BOM 按 GBK 解码中文 → `ParserError` / 字符串缺少终止符。
-   - 解决：含中文的 `.ps1` 必须保存为 **UTF-8 带 BOM**。
-6. **Playwright 首次运行缺浏览器**
-   - 现象：`ModuleNotFoundError` 或运行时报找不到 Chromium。
-   - 解决：`pip install playwright && playwright install chromium`。
-7. **遗留 legacy 隐私路径与「单一文件」原则冲突**
-   - 现象：早期脚本引用独立的 `wechat_cookies.json`，与「全部隐私只在 private_config.json」冲突。
-   - 解决：已整体删除，仅保留活跃路径。
-8. **杭电官网（cs.hdu.edu.cn）校外被 WebVPN 网关拦截，官网抓取 0 篇**
-   - 现象：直接 `requests` / Playwright 抓取列表页只拿到 WebVPN 登录壳（`https-cs-hdu-edu-cn-443.webvpn.hdu.edu.cn` 反向代理格式），返回 0 篇文章。
-   - 根因：校外/家宽网络访问 cs.hdu.edu.cn 被深信服（Sangfor）SSL VPN 网关强制跳登录；未认证请求统一返回登录壳，与之前的 weread/搜狗无关。
-   - 解决：新增 `webvpn_backend.py`，把 `cs.hdu.edu.cn` 的 URL 改写为 `https-cs-hdu-edu-cn-443.webvpn.hdu.edu.cn/<path>` 并携带 `private_config.json` 的 `webvpn_cookie` 会话；
-     `fetcher.fetch_website_html` 与 `content_extract.fetch_html` 均接入该通道，列表页与详情页都走代理。会话有效期约 1 年，过期刷新 cookie 即可。
+## 添加数据源
 
----
+在「设置 → 新增数据源」填写名称、栏目列表页地址和访问方式。每个源对应一个列表页。内置栏目可在 [HduFetcher.kt](android_app/native-src/HduFetcher.kt) 的 `BOARDS` 中查看。
 
-## 6. 致谢
+| 字段 | 作用 |
+| --- | --- |
+| `name` | 列表和筛选器中显示的名称 |
+| `url` | 含文章链接和日期的栏目页，例如学校的通知公告列表 |
+| `vpn` | 控制是否改写为 WebVPN 地址 |
 
-- **杭电计算机学院官网**（`cs.hdu.edu.cn`）：提供各板块文章列表页作为唯一信息源。
-- **Playwright**：提供浏览器渲染兜底能力。
-- 项目架构参考了「本地信息聚合 + 自包含网页 + 多端查看」的常见实践。
+配置保存在 `hdu_prefs.custom_sources`。解析器从列表项中寻找含 `page.htm` 的文章链接及日期。纯 JavaScript 渲染的页面、单篇文章和采用其他链接结构的网站可能没有结果。单个源失败不影响其他源。
 
----
+## 开发与验证
 
-## 附：后续开发与维护要点
+| 改动 | 同步与验证 |
+| --- | --- |
+| [网页](android_app/www/) | 在 `android_app` 执行 `npm run build` 复制网页资源。插件有变化时执行 `npm run sync`。 |
+| [原生代码](android_app/native-src/) | 手动同步到 [Android 工程](android_app/android/app/src/main/java/com/hdu/digest/)，逐个比较 Kotlin 文件。Capacitor 不会复制这组源码。 |
+| [桥接插件](android_app/native-src/HduBridgePlugin.kt) | 同步修改前端调用与返回值。在 `MainActivity.onCreate` 中先注册插件，再调用 `super.onCreate`。 |
+| [通知任务](android_app/native-src/DailyFetchWorker.kt) | 分别检查关闭提醒、修改时间、跨日统计和点击通知返回应用。 |
 
-- **新增信息源**：只改 `config.yaml`（不直接改代码）。官网板块复制 `website_html` 源；
-  RSS 用 `website_rss`；手动导入用 `wechat_manual` + `manual_links.txt`。
-- **扩展抓取类型**：在 `fetcher.py` 写 `fetch_xxx` 并注册进 `DISPATCH`。
-- **摘要升级**：替换 `summarizer.py`，或接入更强的 LLM（改 `private_config.json` 的 `llm_api_key`
-  与 `config.yaml` 的 `llm.base_url`/`llm.model`）。
-- **增量更新**：当前按「本次抓取到的全部文章 + 生成日」展示；若需只显示相对上次真正新增，
-  可在 `main.py` 恢复 `seen.json` 增量逻辑（代码注释已标注位置）。
-- **隐私约定不可破坏**：任何新增隐私内容必须进 `private_config.json` 且 `.gitignore` 忽略；
-  提交前用 `git status` 确认无敏感文件被跟踪。
+从 `android_app/android` 运行工程自带的示例单元测试。它只检查基础测试环境。登录、原文跳转和通知仍需真机验证。
+
+```powershell
+.\gradlew.bat testDebugUnitTest
+```
+
+公众号实验如需本机配置，参照 [private_config.example.json](private_config.example.json) 和对应实验说明，仅在根目录 `private_config.json` 填写本人获授权的字段。缺少凭据时跳过在线实验。遇到登录失效或频控时停止请求，勿提交抓包日志。
+
+## 常见问题
+
+| 现象 | 排查方法 |
+| --- | --- |
+| 首页为空 | 先选「全部」，再检查 WebVPN 是否跳回登录页、栏目是否匹配列表模板。新源尚未取得文章时显示「待抓取」。 |
+| 跨月排序不对 | 统一按 `published` 排序，使用补零的 `yyyy-MM-dd`，避免把 3 月排到 10 月之后。 |
+| 点击刷新没有回执 | 点击事件应显式调用 `doRefresh(true)`。刷新前先按链接、缺失时按标题保存快照。 |
+| 定时通知没出现 | 核对当天发布数量、通知权限、任务开关和系统电池限制。 |
+| Gradle 找不到文件 | 检查本机 SDK 及 Wrapper 地址。中文路径下保留 `android.overridePathCheck=true`。 |
+
+更多 WebVPN、日期处理及调试记录见[安卓开发说明](android_app/README.md)。早期实验中遇到过会话失效与凭据误提交。遇到类似情况应先使凭据失效，再清理历史并核查忽略规则。
+
+## 致谢
+
+感谢杭州电子科技大学计算机学院提供公开栏目信息。客户端使用 [Capacitor](https://capacitorjs.com/) 和 Android Jetpack WorkManager。
+
+## 贡献
+
+请在 [Issues](https://github.com/Wujilun06/HDU-daily-info-push/issues) 提供 Android 版本、脱敏后的栏目结构和复现步骤。计划提交 PR 时请先讨论改动范围，并说明网页预览与真机分别验证了哪些行为。仓库未单独公布 PR 接收规则。
+
+## 许可证
+
+项目原创代码采用 [MIT 许可证](LICENSE)，© 2026 Wujilun06。第三方组件沿用各自许可，学校文章及公众号内容的权利归原权利人所有。
