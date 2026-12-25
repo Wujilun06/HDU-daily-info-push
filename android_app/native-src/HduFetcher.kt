@@ -5,17 +5,23 @@ import android.content.SharedPreferences
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.LinkedHashSet
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 /**
  * 杭电计算机学院官网抓取（设备端，经 WebVPN）。
  * 复刻 daily_digest/webvpn_backend.py + fetcher.py 的 WebVPN 改写与列表解析逻辑。
- * 使用 Android 标准库 HttpURLConnection，零额外网络依赖。
+ * 使用独立的 OkHttp 客户端，区分 WebVPN 代理与公网直连。
  */
 object HduFetcher {
     private const val TAG = "HduFetcher"
@@ -144,24 +150,62 @@ object HduFetcher {
         return sb.toString()
     }
 
-    /** 校内域名判定：hdu.edu.cn 及其子域 */
-    private fun isHduHost(host: String): Boolean =
-        host == "hdu.edu.cn" || host.endsWith(".hdu.edu.cn")
+    // Capacitor 注册了与 WebView 共享的全局 CookieHandler。列表请求不读写该会话库。
+    internal val boardClient = OkHttpClient.Builder()
+        .cookieJar(CookieJar.NO_COOKIES)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .connectTimeout(40, TimeUnit.SECONDS)
+        .readTimeout(40, TimeUnit.SECONDS)
+        .build()
 
-    /**
-     * 内网 URL -> WebVPN 代理主机形式（Sangfor 主机改写式）。
-     * 泛化到整个 `hdu.edu.cn`（不再只认 cs.hdu.edu.cn），这样用户新增的校内数据源
-     * （如 jwc.hdu.edu.cn）也能走代理；公网域名原样返回（直连）。
-     */
-    fun toWebvpn(url: String): String {
-        val u = try { URL(url) } catch (e: Exception) { return url }
-        val host = u.host ?: return url
-        if (!isHduHost(host)) return url
-        val port = if (u.port == -1) 443 else u.port
+    /** 只为校内栏目生成代理目标。直接使用解析后的主机，不拼接用户提供的完整地址。 */
+    private fun webVpnTarget(source: HttpUrl): HttpUrl? {
+        val host = source.host
+        if (host != "hdu.edu.cn" && !host.endsWith(".hdu.edu.cn")) return null
+        val port = if (source.port == HttpUrl.defaultPort(source.scheme)) 443 else source.port
         val proxyHost = "https-" + host.replace(".", "-") + "-$port.$WEBVPN_DOMAIN"
-        val path = if (u.path.isEmpty()) "/" else u.path
-        val q = if (u.query != null) "?" + u.query else ""
-        return "https://$proxyHost$path$q"
+        return HttpUrl.Builder()
+            .scheme("https")
+            .host(proxyHost)
+            .encodedPath(source.encodedPath)
+            .encodedQuery(source.encodedQuery)
+            .build()
+    }
+
+    internal fun fetchBoardHtml(
+        url: String,
+        vpn: Boolean,
+        cookies: () -> String,
+        client: OkHttpClient = boardClient
+    ): String {
+        val source = url.toHttpUrl()
+        require(source.username.isEmpty() && source.password.isEmpty()) { "栏目网址不能包含用户信息" }
+        val proxy = if (vpn) webVpnTarget(source) else null
+        val request = Request.Builder().url(proxy ?: source).header("User-Agent", UA)
+        // 只有本次生成的 HTTPS 代理目标才能读取会话。公网误选「校内」仍然直连。
+        if (proxy != null) {
+            request.header("Referer", REF)
+            val cookie = cookies()
+            if (cookie.isNotEmpty()) request.header("Cookie", cookie)
+        }
+
+        client.newCall(request.build()).execute().use { response ->
+            if (response.code in 300..399) {
+                if (proxy != null && response.header("Location")?.contains("login", ignoreCase = true) == true) {
+                    throw LoginExpired()
+                }
+                return ""
+            }
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            val html = response.body?.string().orEmpty()
+            if (proxy != null && html.contains("登录") &&
+                html.contains("webvpn", ignoreCase = true) && !html.contains("page.htm", ignoreCase = true)
+            ) {
+                throw LoginExpired()
+            }
+            return html
+        }
     }
 
     private val A_RE = Regex("(?is)<a[^>]*href=[\"']([^\"']*page\\.htm[^\"']*)[\"'][^>]*>(.*?)</a>")
@@ -171,32 +215,7 @@ object HduFetcher {
 
     @Throws(LoginExpired::class)
     private fun fetchBoard(board: Board): List<Article> {
-        // vpn=true 且是校内域名才改写代理；公网数据源与用户显式选择「直连」的都原样访问
-        val proxy = if (board.vpn) toWebvpn(board.url) else board.url
-        val conn = (URL(proxy).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", UA)
-            setRequestProperty("Referer", REF)
-            val ck = cookieHeader()
-            if (ck.isNotEmpty()) setRequestProperty("Cookie", ck)
-            connectTimeout = 40000
-            readTimeout = 40000
-            instanceFollowRedirects = false
-        }
-        val code = conn.responseCode
-        if (code in 300..399) {
-            val loc = conn.getHeaderField("Location") ?: ""
-            if (loc.contains("login", ignoreCase = true)) throw LoginExpired()
-        }
-        val html = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        conn.disconnect()
-        // 登录壳检测：页面是 WebVPN 登录页（含“登录”且无文章链接）
-        if (html.contains("登录", ignoreCase = true) &&
-            html.contains("webvpn", ignoreCase = true) &&
-            !html.contains("page.htm", ignoreCase = true)
-        ) {
-            throw LoginExpired()
-        }
+        val html = fetchBoardHtml(board.url, board.vpn, ::cookieHeader)
         return parseBoard(html, board)
     }
 

@@ -35,7 +35,7 @@
 ## 安全
 
 - 在应用内手动登录学校 WebVPN。客户端将会话保存在设备上，Android 端无需 private_config.json。不要在源码、日志、截图或反馈中附上账号、Cookie 和验证码。
-- **仅使用可信的学校栏目。** 添加自定义源前核对域名和 HTTPS 地址，避免将会话信息发送给第三方。使用公网直连前应先确认请求已隔离登录凭据。
+- 添加自定义源时请核对域名，优先使用 HTTPS。列表抓取只对应用生成的校内 WebVPN 代理请求附加登录会话。公网源即使误选「校内」也会直连，所有直连列表请求均不携带 WebVPN Cookie 或来源页。
 - 应用需要联网。后台任务涉及唤醒、开机后恢复调度和电池优化设置。Android 13 及以上还需允许通知。可以先手动刷新，再决定是否开启后台提醒。
 
 ## 背景
@@ -106,7 +106,7 @@ python -m http.server 8000 --bind 127.0.0.1 --directory android_app/www
 | --- | --- |
 | `name` | 列表和筛选器中显示的名称 |
 | `url` | 含文章链接和日期的栏目页，例如学校的通知公告列表 |
-| `vpn` | 控制是否改写为 WebVPN 地址 |
+| `vpn` | 开启时仅将 `hdu.edu.cn` 及其子域的列表地址改写为 WebVPN 代理地址。关闭时始终直连。 |
 
 配置保存在 `hdu_prefs.custom_sources`。解析器从列表项中寻找含 `page.htm` 的文章链接及日期。纯 JavaScript 渲染的页面、单篇文章和采用其他链接结构的网站可能没有结果。单个源失败不影响其他源。
 
@@ -119,7 +119,7 @@ python -m http.server 8000 --bind 127.0.0.1 --directory android_app/www
 | [桥接插件](android_app/native-src/HduBridgePlugin.kt) | 同步修改前端调用与返回值。在 `MainActivity.onCreate` 中先注册插件，再调用 `super.onCreate`。 |
 | [通知任务](android_app/native-src/DailyFetchWorker.kt) | 分别检查关闭提醒、修改时间、跨日统计和点击通知返回应用。 |
 
-从 `android_app/android` 运行工程自带的示例单元测试。它只检查基础测试环境。登录、原文跳转和通知仍需真机验证。
+从 `android_app/android` 运行单元测试。[会话隔离回归测试](android_app/android/app/src/test/java/com/hdu/digest/BoardSessionTest.kt)使用合成数据与本机模拟服务，检查直连、代理、重定向和登录失效判断。登录、原文跳转和通知仍需真机验证。
 
 ```powershell
 .\gradlew.bat testDebugUnitTest

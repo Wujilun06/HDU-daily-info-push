@@ -19,7 +19,7 @@
      - **设置面板**（右上角 ⚙）：查看各数据源连通情况、WebVPN 登录状态（未登录时可一键跳登录）、应用版本号；
      - **通知设置**：开关每日通知，开启后弹出「时 / 分」滚轮选择器设定推送时刻（**正式版与 debug 版均可见**）；关闭时时间行**整行置灰且不可点**，页脚右侧推送时刻一并隐藏；
      - 分类筛选 / 搜索 / 前往原文（WebVPN 代理回源）。
-  2. 原生 `HduBridge` 插件用 `HttpURLConnection` 经 WebVPN 抓取 8 个官网板块，零额外网络依赖。
+  2. 原生 `HduBridge` 插件调用 `HduFetcher`，经 WebVPN 抓取 8 个官网板块。
   3. **可扩展数据源**：设置面板数据源列表下方有 `+ 新增数据源` 按钮，弹窗只问三样（名称 / 列表页网址 / 校内 or 公网），
      保存后立即抓取并纳入每日定时任务；自定义源存 `hdu_prefs.custom_sources`，可在列表里 `✕` 移除。
      内置源已从 `cs.hdu.edu.cn` 泛化到整个 `hdu.edu.cn`（WebVPN 改写按域名判定）。
@@ -37,9 +37,9 @@
 - **混合原生框架**：[Capacitor 6](https://capacitorjs.com/) 把 Web 前端放进原生 `BridgeActivity` 的 WebView。
   Web 层通过 `window.Capacitor.Plugins.HduBridge` 调用原生能力，原生通过事件监听（`addListener`）
   把抓取结果 / 登录态推回 Web 层。
-- **设备端抓取（零依赖）**：`HduFetcher.kt` 复刻 `daily_digest/webvpn_backend.py` + `fetcher.py` 的逻辑——
+- **设备端抓取**。手动刷新和定时任务共用 `HduFetcher.kt`。校内栏目使用
   Sangfor 主机改写式代理（`cs.hdu.edu.cn/xxx` → `https-cs-hdu-edu-cn-443.webvpn.hdu.edu.cn/xxx`），
-  带 `webvpn-token`+`JSESSIONID` cookie 的 `HttpURLConnection` GET，正则解析列表页，结果写入 `articles.json`。
+  仅向生成的 HTTPS 代理地址发送 WebVPN 会话和 Referer。抓取器使用正则解析列表页，将结果写入 `articles.json`。
 - **系统级保活 / 定时通知**：`DailyFetchWorker.kt` 用 `PeriodicWorkRequestBuilder(24h)` + `setInitialDelay` 排到下一个**设定时刻**
   （设置存 `SharedPreferences(hdu_prefs)`：`notify_enabled` / `notify_hour` / `notify_minute`，默认 `true / 9 / 0`），
   后台静默抓取（不依赖 WebView，抗 Doze / 进程回收）。改时间用 `ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE` 重算首次延迟；关闭则 `cancelUniqueWork`。
@@ -54,7 +54,7 @@
   - `org.jetbrains.kotlin:kotlin-stdlib:1.9.24`（Kotlin 运行时）
   - `androidx.work:work-runtime-ktx:2.9.0`（WorkManager）
   - Android SDK `platform-34` + `build-tools;34.0.0` + JDK 17
-  - 抓取本身只用 Android 标准库 `HttpURLConnection`，**不**引入 OkHttp 等额外网络库。
+  - `com.squareup.okhttp3:okhttp:4.12.0` 用于独立的列表请求。测试使用同版本的 MockWebServer。
 
 ---
 
@@ -131,8 +131,8 @@ android_app/
     - **未抓到文章的自定义源也会出现在列表里**（`renderSettings` 会把 `state.sources` 并进聚合表），状态显示「待抓取」；
       抓到后自动变「连通」。
     - 自定义源行右侧有 `✕`（`.delbtn`，**仅自定义源显示**）→ `removeSource()`：从 `state.sources` 与 `state.articles` 同时剔除，再调原生删除。
-    - 「访问方式」决定抓取时是否走 WebVPN：`HduFetcher.toWebvpn()` 已**泛化到整个 `hdu.edu.cn`**（不再只认 `cs.hdu.edu.cn`），
-      公网域名原样直连；前端 `toWebvpn()` 同步泛化，保证自定义校内源的文章链接在 App 内也能复用 webvpn 会话打开。
+    - 只有开启「校内」且主机为 `hdu.edu.cn` 或其子域时，`HduFetcher.webVpnTarget()` 才会生成代理地址。
+      其他列表请求均直连，不读取 WebVPN 会话。OkHttp 禁用自动 Cookie 管理和重定向，不共享 WebView 的 Cookie 库。公网源返回登录页不会触发 WebVPN 重新登录。前端打开原文仍沿用 WebView 的域名与会话规则。
     - 解析能力边界：自定义源复用内置的**标准列表页模板**（页面内文章链接形如 `…/xxxx/page.htm`，且块内含 `yyyy-MM-dd` 之类日期）。
       不匹配该模板的站点会「待抓取 / 0 篇」（单源失败只记日志、不影响其它源，见坑 #16）。
   - WebVPN 登录状态 —— 读 `state.loggedIn`，未登录时右侧给「去登录」按钮（调 `bridge.openLogin()`）；
