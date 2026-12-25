@@ -1,19 +1,14 @@
-# HDU 每日信息整合 · 安卓客户端（android_app）
+# HDU 每日信息整合 · Android 适配
 
-一个 **Capacitor 混合原生（Android-only）** 客户端：用 WebView 承载与 PC 端同一份 `www/` 网页，
-由原生 Kotlin 插件接管「经 WebVPN 抓取杭电计算机学院官网」与「App 内手动登录 WebVPN」，
-并用 WorkManager 实现**系统级保活**（每天在用户设定的时刻后台静默抓取 + 本地通知，默认 9:00；点开 App 即刷新）。
+本文面向 Android 客户端的使用者和开发者。日常用 iPhone 阅读资讯时，请按[项目首页](../README.md#安装)连接 Tailscale，将网页添加到主屏幕。
 
-> 上游数据/网页来自 `daily_digest/`（Python 抓取 + 摘要），本目录只负责安卓壳与设备端抓取。
-> 仓库：`https://github.com/Wujilun06/HDU-daily-info-push`
-
----
+Android 客户端可以独立运行。Capacitor 6 用 WebView 展示 `www/` 中的页面，Kotlin 负责校内栏目抓取与 WebVPN 登录，WorkManager 调度后台刷新和本地通知，默认时间为 09:00。
 
 ## 1. 简介
 
-- **形态**：Android APK（单端，不做 iOS）。`app-debug.apk` 约 4.2 MB，包名 `com.hdu.digest`。
+- **形态**：Android APK，包名 `com.hdu.digest`。
 - **核心能力**：
-  1. WebView 渲染 `www/index.html`，UI 与 PC 端同源，并按移动端增强：
+  1. WebView 渲染 `www/index.html`，通过原生桥接提供以下能力：
      - **分类彩色标签**：按板块（通知公告 / 本科教学 …）显示不同底色胶囊，一眼区分来源；
      - **日期范围筛选**：两个日历选择器（起～止）+「今天 / 全部」快捷按钮（选中态高亮）；**打开 App 默认只显示「今天发布的文章」**，列表按发布日期从近到远排序；
      - **设置面板**（右上角 ⚙）：查看各数据源连通情况、WebVPN 登录状态（未登录时可一键跳登录）、应用版本号；
@@ -66,7 +61,7 @@
 android_app/
 ├── package.json                 # capacitor 依赖与 scripts (sync/open/build)
 ├── capacitor.config.json        # appId=com.hdu.digest, webDir=www, androidScheme=https
-├── www/                        # Web 前端（与 PC 端同源）
+├── www/                        # Android WebView 页面及浏览器预览资源
 │   ├── index.html  styles.css  app.js  articles.json  manifest.webmanifest
 ├── native-src/                 # Kotlin 源码「源」，构建前 cp 到包目录
 │   ├── HduFetcher.kt           # WebVPN 抓取 + 解析（含日期补零归一化）+ 写 articles.json + 自定义数据源 CRUD
@@ -214,8 +209,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 ## 4. 可能用到的隐私权限和私人内容
 
-- **本安卓 App 自身不需要任何密钥文件**（`private_config.json` 是 PC 端 `daily_digest/` 的微信抓取凭证，
-  与安卓端无关，安卓端只抓官网、不碰微信源）。
+- **Android 客户端无需 private_config.json**。公众号实验独立运行，客户端不读取它的凭据。
 - **设备端保存的私人内容**：登录后的 WebVPN 会话 cookie（`webvpn-token` + `JSESSIONID`），
   仅存于 App 私有 `SharedPreferences`（`hdu_prefs`），不上传、不入库。
 - **所需权限**（已在 `AndroidManifest.xml` 声明）：
@@ -378,4 +372,4 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 - [Capacitor](https://capacitorjs.com/) —— 混合原生框架，WebView 承载 Web、原生插件补齐系统能力。
 - Android WorkManager / Jetpack —— 可靠的周期后台任务。
 - 深信服（Sangfor）WebVPN 主机改写式代理机制 —— 设备端抓取逻辑的对齐参考（来自 `daily_digest/webvpn_backend.py`）。
-- 上游 `daily_digest/`（Python 抓取 + 摘要）提供官网板块列表与网页前端。
+- 已移除的旧版 `daily_digest/` 曾提供官网板块列表和网页前端。

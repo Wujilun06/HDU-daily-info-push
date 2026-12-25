@@ -2,17 +2,17 @@
 
 # 杭电每日信息整合推送
 
-在 Android 手机上汇总杭电计算机学院八个栏目的文章，按发布日期筛选，并在每天有新文章时发送本地通知。
+用 iPhone 通过 Tailscale 访问杭电资讯网页，从主屏幕查看计算机学院的公告、教学信息和新闻。
 
 <p>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Wujilun06/HDU-daily-info-push" alt="软件许可证 MIT" /></a>
 </p>
 
 <p>
-  <a href="#安装">安装</a> ·
-  <a href="#使用">使用</a> ·
+  <a href="#安装">添加到主屏幕</a> ·
+  <a href="#使用">日常使用</a> ·
   <a href="#网页预览">网页预览</a> ·
-  <a href="#添加数据源">添加数据源</a> ·
+  <a href="#android-适配">Android 适配</a> ·
   <a href="#常见问题">常见问题</a>
 </p>
 
@@ -25,7 +25,7 @@
 - [安装](#安装)
 - [使用](#使用)
 - [网页预览](#网页预览)
-- [添加数据源](#添加数据源)
+- [Android 适配](#android-适配)
 - [开发与验证](#开发与验证)
 - [常见问题](#常见问题)
 - [致谢](#致谢)
@@ -34,19 +34,65 @@
 
 ## 安全
 
-- 在应用内手动登录学校 WebVPN。客户端将会话保存在设备上，Android 端无需 private_config.json。不要在源码、日志、截图或反馈中附上账号、Cookie 和验证码。
-- 添加自定义源时请核对域名，优先使用 HTTPS。列表抓取只对应用生成的校内 WebVPN 代理请求附加登录会话。公网源即使误选「校内」也会直连，所有直连列表请求均不携带 WebVPN Cookie 或来源页。
-- 应用需要联网。后台任务涉及唤醒、开机后恢复调度和电池优化设置。Android 13 及以上还需允许通知。可以先手动刷新，再决定是否开启后台提醒。
+网页供获授权的设备通过 Tailscale 访问。请私下分享访问地址，避免在公开文档、截图和问题反馈中暴露设备名、内网地址、登录凭据或文章中的个人信息。添加到主屏幕只会保存访问入口，打开页面时仍需有权连接服务主机。
 
 ## 背景
 
-主入口是 [android_app](android_app/)。Kotlin 在设备上读取栏目列表，Capacitor 6 把文章传给 WebView，WorkManager 负责后台调度。日常使用无需在电脑上运行抓取服务。
+日常使用的入口是 **iPhone 主屏幕上的网页**。网页由一台 Windows 主机提供，Tailscale 负责连接手机与主机。读者只需要网页地址和相应的访问权限，无需编译客户端。
 
-旧版 `daily_digest/` 流程已移除。[iOS 移植评估](iOS_移植可行性评估.md)记录了平台限制。独立的[公众号实验](wechat_lite_test/README.md)不参与 APK 构建。
+| 使用场景 | 从哪里开始 | 数据与运行方式 |
+| --- | --- | --- |
+| 在 iPhone 上查阅资讯 | [添加到主屏幕](#安装) | 访问主机已部署的网页，内容由部署端提供 |
+| 在电脑上调试页面 | [网页预览](#网页预览) | 读取仓库中的静态样例，便于检查布局和筛选 |
+| 在 Android 设备上独立抓取 | [Android 适配](#android-适配) | 由 Kotlin 抓取栏目，WebView 展示结果，WorkManager 调度本地通知 |
+
+当前仓库提供[网页资源](android_app/www/)、[Android 工程](android_app/)和独立的[公众号实验](wechat_lite_test/README.md)。旧版 `daily_digest/` 已移除。主机上的实际服务配置和数据更新任务未随仓库提供，克隆仓库可以预览页面，无法直接复现线上数据更新。
 
 ## 安装
 
 ### 依赖
+
+- 服务主机已运行资讯网页服务，主机与 iPhone 都已连接 Tailscale，手机有权访问该服务。
+- 已取得部署端提供的完整网页地址，包括所需的协议、端口和路径。设备显示在线，只能说明网络连接状态，还需确认网页服务可用。参见 [Tailscale 设备连接指南](https://tailscale.com/docs/how-to/connect-to-devices)。
+
+### 添加到主屏幕
+
+1. 在 iPhone 上打开 Tailscale 并连接。在 Safari 中打开已部署的资讯首页，确认文章列表能正常加载。
+2. 在 Safari 菜单中选「共享」→「添加到主屏幕」。找不到该项时，滚动到共享列表底部，选择「编辑操作」。
+3. 如果系统显示「作为网页 App 打开」，可打开此选项。可将名称设为「杭电资讯」，轻点「添加」。
+4. 返回主屏幕，轻点新图标。确认打开的是资讯首页，并能查看文章。
+
+不同 iOS 版本的菜单位置可能不同，详见 [Apple 的 Safari 使用说明](https://support.apple.com/zh-cn/guide/iphone/iphea86e5236/ios)。这条使用路线无需 Xcode、开发者账号或侧载签名。[原生 iOS 移植评估](iOS_移植可行性评估.md)仅供开发独立客户端时参考。
+
+## 使用
+
+日常查看时，先确认 Tailscale 已连接，再轻点主屏幕图标。查看往期信息时切换到「全部」或选择日期范围，再按栏目或关键词查找。需要核对公告细节时，点击「前往原文」。学校原文可能另需 WebVPN 登录。
+
+```text
+iPhone 主屏幕 → 资讯首页 → 选择日期或栏目 → 打开原文
+```
+
+网页内容是否更新取决于主机端服务。Android 的定时抓取与本地通知只在 Android 客户端运行，添加网页图标不会启用这些任务。
+
+## 网页预览
+
+开发者可用 Git 和 Python 3 在电脑上预览[网页前端](android_app/www/index.html)。在 PowerShell 中运行以下命令。
+
+```powershell
+git clone https://github.com/Wujilun06/HDU-daily-info-push.git
+cd HDU-daily-info-push
+python -m http.server 8000 --bind 127.0.0.1 --directory android_app/www
+```
+
+在同一台电脑上打开 `http://127.0.0.1:8000/`，切到「全部」查看 [articles.json](android_app/www/articles.json) 中的样例。这个地址只供本机预览，不要把它添加到 iPhone 主屏幕。
+
+[app.js](android_app/www/app.js) 在浏览器里没有原生桥接时读取同目录的 JSON，点击刷新会重新读取该文件。只启动静态服务器不会抓取新文章。网页清单见 [manifest.webmanifest](android_app/www/manifest.webmanifest)。
+
+## Android 适配
+
+[Android 客户端](android_app/README.md)是多平台适配路线之一。它使用 Capacitor 6 和 Kotlin，在手机上独立抓取杭电计算机学院八个栏目。下列操作仅适用于 Android。
+
+### Android 构建依赖
 
 - Git、Node.js 和 npm。使用仓库中的 `package-lock.json` 安装 Capacitor 依赖。
 - JDK 17、Android SDK Platform 34 和 Android 构建工具。可使用 Android Studio 管理 SDK，连接设备时还需 Platform Tools。
@@ -54,11 +100,10 @@
 
 ### 构建调试包
 
-以下命令在 Windows PowerShell 中运行。
+以下命令从仓库根目录开始。
 
 ```powershell
-git clone https://github.com/Wujilun06/HDU-daily-info-push.git
-cd HDU-daily-info-push\android_app
+cd android_app
 npm ci
 npm run sync
 ```
@@ -79,7 +124,11 @@ adb install -r .\app\build\outputs\apk\debug\app-debug.apk
 
 最后一步需要已授权 USB 调试的设备。也可以将 APK 复制到手机安装。分发正式包前单独配置签名，密钥库和本机配置留在本地。
 
-## 使用
+### 登录与通知
+
+- 在应用内手动登录学校 WebVPN。客户端将会话保存在设备上，Android 端无需 private_config.json。不要在源码、日志、截图或反馈中附上账号、Cookie 和验证码。
+- 添加自定义源时请核对域名，优先使用 HTTPS。列表抓取只对应用生成的校内 WebVPN 代理请求附加登录会话。公网源即使误选「校内」也会直连，所有直连列表请求均不携带 WebVPN Cookie 或来源页。
+- 应用需要联网。后台任务涉及唤醒、开机后恢复调度和电池优化设置。Android 13 及以上还需允许通知。可以先手动刷新，再决定是否开启后台提醒。
 
 1. 启动应用，在设置中确认 WebVPN 状态。按提示登录后等待静默刷新。
 2. 首页默认显示今天发布的文章。切换到「全部」或选择日期范围，再按栏目或关键词缩小范围，点击「前往原文」打开学校页面。
@@ -88,17 +137,7 @@ adb install -r .\app\build\outputs\apk\debug\app-debug.apk
 
 **手动刷新与每日通知的数字含义不同。** 假设今天第一次读到两篇昨天的公告和一篇今天的新闻，手动刷新会报告新增 3 篇，「今天」列表和每日通知只计 1 篇。当天没有文章时不发文章通知。
 
-## 网页预览
-
-只想检查搜索、分类和日期筛选时，可在仓库根目录用 Python 3 启动静态预览：
-
-```powershell
-python -m http.server 8000 --bind 127.0.0.1 --directory android_app/www
-```
-
-打开 `http://127.0.0.1:8000/`，选择「全部」查看 [articles.json](android_app/www/articles.json) 中的静态数据。浏览器缺少原生桥接，无法验证 WebVPN、后台抓取和系统通知。
-
-## 添加数据源
+### 添加数据源
 
 在「设置 → 新增数据源」填写名称、栏目列表页地址和访问方式。每个源对应一个列表页。内置栏目可在 [HduFetcher.kt](android_app/native-src/HduFetcher.kt) 的 `BOARDS` 中查看。
 
@@ -111,6 +150,10 @@ python -m http.server 8000 --bind 127.0.0.1 --directory android_app/www
 配置保存在 `hdu_prefs.custom_sources`。解析器从列表项中寻找含 `page.htm` 的文章链接及日期。纯 JavaScript 渲染的页面、单篇文章和采用其他链接结构的网站可能没有结果。单个源失败不影响其他源。
 
 ## 开发与验证
+
+在 iPhone 上验证网页时，分别从 Safari 和主屏幕打开同一个页面，检查加载、刷新、筛选和原文跳转。主机端更新后，再从手机核对一篇已知文章的标题和发布日期。
+
+### Android 工程
 
 | 改动 | 同步与验证 |
 | --- | --- |
@@ -125,9 +168,20 @@ python -m http.server 8000 --bind 127.0.0.1 --directory android_app/www
 .\gradlew.bat testDebugUnitTest
 ```
 
-公众号实验如需本机配置，参照 [private_config.example.json](private_config.example.json) 和对应实验说明，仅在根目录 `private_config.json` 填写本人获授权的字段。缺少凭据时跳过在线实验。遇到登录失效或频控时停止请求，勿提交抓包日志。
+### 公众号实验
+
+如需本机配置，参照 [private_config.example.json](private_config.example.json) 和对应实验说明，仅在根目录 `private_config.json` 填写本人获授权的字段。缺少凭据时跳过在线实验。遇到登录失效或频控时停止请求，勿提交抓包日志。
 
 ## 常见问题
+
+| 现象 | 排查方法 |
+| --- | --- |
+| iPhone 无法打开网页 | 先在 Safari 打开同一地址。检查手机与主机的 Tailscale 连接、访问权限、主机休眠状态及网页服务是否正在运行。 |
+| Safari 可打开，主屏幕图标打不开 | 从 Safari 核对当前首页地址，尤其是端口和路径。地址已变更时重新添加图标。 |
+| 网页能打开，但没有新文章 | 切换到「全部」排除日期筛选。若主机上的页面也未更新，检查部署端的数据更新时间。静态预览只读取样例。 |
+| 列表能打开，学校原文要求登录 | Tailscale 提供主机访问通道。学校页面的身份验证由学校系统单独处理。 |
+
+### Android 常见问题
 
 | 现象 | 排查方法 |
 | --- | --- |
@@ -141,11 +195,11 @@ python -m http.server 8000 --bind 127.0.0.1 --directory android_app/www
 
 ## 致谢
 
-感谢杭州电子科技大学计算机学院提供公开栏目信息。客户端使用 [Capacitor](https://capacitorjs.com/) 和 Android Jetpack WorkManager。
+感谢杭州电子科技大学计算机学院提供公开栏目信息。网页使用 Tailscale 连接设备。Android 客户端使用 [Capacitor](https://capacitorjs.com/) 和 Android Jetpack WorkManager。
 
 ## 贡献
 
-请在 [Issues](https://github.com/Wujilun06/HDU-daily-info-push/issues) 提供 Android 版本、脱敏后的栏目结构和复现步骤。计划提交 PR 时请先讨论改动范围，并说明网页预览与真机分别验证了哪些行为。仓库未单独公布 PR 接收规则。
+请在 [Issues](https://github.com/Wujilun06/HDU-daily-info-push/issues) 说明使用入口、系统版本和复现步骤。网页问题请区分 Safari、主屏幕和本机预览。Android 问题请说明设备端抓取和通知情况。计划提交 PR 时请先讨论范围，并附上脱敏后的验证结果。仓库未单独公布 PR 接收规则。
 
 ## 许可证
 
