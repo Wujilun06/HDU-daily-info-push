@@ -68,7 +68,7 @@ python web\server.py --port 8088
 **服务端每天会自动抓一次**（默认 12:00，可在设置面板改时间）：
 
 - 线程每 30 秒检查一次；到设定时刻就抓全部板块并更新缓存。
-- 只有「**当天发布**」的文章数 > 0 且推送开关打开时，才发通知（0 篇不打扰）。
+- 开启通知且推送依赖可用时，服务会在调度时刻向订阅设备报告新增篇数。首次按当天发布日期统计，后续用上一次推送时保存的链接快照比对。即使没有新增，也会发出「今日无新增文章」。
 - **补推**：服务启动时如果已经晚于推送时间、当天又还没推过，就在**下一个整点**补推一次
   （15:30 启动 → 16:00 推）。23 点后启动不跨天补，避免半夜弹通知。
 - 记录在 `web/data/scheduler.json`；进程重启或电脑休眠醒来后，当天错过的那次会补跑。
@@ -145,12 +145,30 @@ python web\server.py --port 8088
 
 Windows 计划任务可设置为用户登录时运行 `web/start_hidden.ps1`。工作目录设为仓库根目录，用 `HDU_PYTHON` 指定安装好依赖的 Python 解释器。启动前确认 8088 端口空闲，避免重复调度。
 
+## 核对推送记录
+
+每次发送结束后，服务向本机 `web/data/push-history.jsonl` 追加一行 JSON。文件随首个批次创建，日志写入失败时在服务标准输出中查找 `[push] history write failed`。可从仓库根目录只读查看最近一次每日推送，含整点补推。
+
+```powershell
+Get-Content -LiteralPath .\web\data\push-history.jsonl -Encoding UTF8 |
+    ForEach-Object { $_ | ConvertFrom-Json } |
+    Where-Object { $_.source -eq 'daily' } |
+    Select-Object -Last 1 | ConvertTo-Json -Depth 3
+```
+
+- `started_at` 和 `finished_at` 记录服务主机的本地时间及 UTC 偏移。先核对日期，再看 `source`。测试通知标为 `test`，其他未识别的批次标为 `other`。
+- `success` 统计推送服务接受的请求数。设备是否展示通知需在设备上确认。`failed` 是失败数，`reasons` 按原因汇总，合计等于失败数。
+- 两项均为 0 时先检查 `batch_error`。出现 `subscriptions_unreadable` 表示订阅文件读取或解析失败。没有该字段时表示本轮未找到订阅。
+- `expired_subscription` 表示订阅失效，`authorization` 表示鉴权被拒，`rate_limited` 表示限流，其他 HTTP 错误形如 `http_503`。连接问题归入 `timeout`、`tls` 或 `connection`。其余原因分为 `invalid_input`、`webpush_error` 和 `send_error`。
+
+日志仅保留批次时间、来源分类、数量及固定错误类别。订阅端点、密钥、通知正文和原始异常均不写入。更新代码后，已启动的进程会在下次正常启动时加载新版。此前的推送无法从调度日期还原投递结果。
+
 ## 故障排查
 
 | 现象 | 看这里 |
 |---|---|
 | 手机打不开 | 在主机上检查 `http://127.0.0.1:8088/api/health`，再检查 Tailscale 的 HTTPS 转发和设备访问权限 |
 | 推送开关打开就失败 | 是否 https、是否主屏打开、系统通知权限是否允许 |
-| 到了点没推送 | 当天官网是否真的发了新文章（0 篇不推）；`web/data/scheduler.json` 的 `todayCount` |
+| 到了点没推送 | 先查调度记录的抓取日期和待补推时间，再核对[推送记录](#核对推送记录)中的日期、成功数、失败数及原因 |
 | 推送发了但没弹 | iOS「设置 → 通知 → HDU 整合」是否允许；低电量模式可能延后 |
 | `pywebpush` 导入失败 | `python -m pip install pywebpush` |

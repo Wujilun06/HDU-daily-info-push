@@ -9,6 +9,10 @@ import base64
 import json
 import os
 import threading
+from collections import Counter
+from datetime import datetime
+
+from requests import exceptions as net
 
 from cryptography.hazmat.primitives import serialization
 from py_vapid import Vapid
@@ -20,6 +24,8 @@ PRIV_PATH = os.path.join(DATA, "vapid_private.pem")
 SUBS_PATH = os.path.join(DATA, "subscriptions.json")
 
 VAPID_SUBJECT = os.environ.get("HDU_VAPID_SUBJECT") or "mailto:admin@example.com"
+HISTORY_PATH = os.path.join(DATA, "push-history.jsonl")
+_history_lock = threading.Lock()
 _lock = threading.Lock()
 _vapid = None
 
@@ -51,12 +57,21 @@ def public_key_b64():
     return base64.urlsafe_b64encode(pub).decode("ascii").rstrip("=")
 
 
-def load_subs():
+def _read_subs():
     try:
         with open(SUBS_PATH, encoding="utf-8") as f:
             data = json.load(f)
-        return data if isinstance(data, list) else []
-    except (OSError, json.JSONDecodeError):
+        if not isinstance(data, list):
+            raise ValueError("invalid subscription list")
+        return data
+    except FileNotFoundError:
+        return []
+
+
+def load_subs():
+    try:
+        return _read_subs()
+    except (OSError, ValueError):
         return []
 
 
@@ -95,8 +110,40 @@ def remove_sub(endpoint):
         return subs
 
 
-def send_one(sub, payload):
-    """返回 (ok, status_code)。订阅失效（404/410）时自动删除。"""
+def _log_warning(message):
+    # A background task may have no usable stdout. A log failure cannot undo a send.
+    try:
+        print("[push] " + message, flush=True)
+    except (OSError, ValueError):
+        pass
+
+
+def _failure_reason(error, status):
+    # Only return fixed categories or a validated HTTP code. Exception text may
+    # contain the endpoint, headers or a response body.
+    if status in (404, 410):
+        return "expired_subscription"
+    if status in (401, 403):
+        return "authorization"
+    if status == 429:
+        return "rate_limited"
+    if type(status) is int and 400 <= status <= 599:
+        return f"http_{status}"
+    if isinstance(error, net.Timeout):
+        return "timeout"
+    if isinstance(error, net.SSLError):
+        return "tls"
+    if isinstance(error, net.ConnectionError):
+        return "connection"
+    if isinstance(error, WebPushException):
+        return "webpush_error"
+    if isinstance(error, (KeyError, TypeError, ValueError)):
+        return "invalid_input"
+    return "send_error"
+
+
+def send_one(sub, payload, failures=None):
+    """Return (accepted, status_code). Remove expired subscriptions as before."""
     try:
         resp = webpush(
             subscription_info=sub,
@@ -106,26 +153,61 @@ def send_one(sub, payload):
             ttl=3600,
             timeout=10,
         )
-        return True, getattr(resp, "status_code", 0)
-    except WebPushException as e:
-        status = getattr(getattr(e, "response", None), "status_code", 0) or 0
-        print(f"[push] failed: {status} {e}")
-        if status in (404, 410):
+        status = getattr(resp, "status_code", 0)
+        if 200 <= status < 300:
+            return True, status
+        reason = _failure_reason(None, status)
+    except Exception as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", 0) or 0
+        reason = _failure_reason(exc, status)
+
+    if status in (404, 410):
+        try:
             remove_sub(sub.get("endpoint"))
-        return False, status
-    except Exception as e:  # noqa: BLE001
-        print(f"[push] error: {e}")
-        return False, 0
+        except Exception:
+            # A local cleanup error must not interrupt delivery to other devices.
+            _log_warning("expired subscription cleanup failed")
+    if failures is not None:
+        failures[reason] += 1
+    return False, status
+
+
+def _record_batch(event):
+    line = json.dumps(event, separators=(",", ":"))
+    try:
+        with _history_lock:
+            os.makedirs(DATA, exist_ok=True)
+            with open(HISTORY_PATH, "a", encoding="utf-8") as history:
+                history.write(line + "\n")
+    except OSError:
+        # Never retry a completed batch because its log could not be saved.
+        _log_warning("history write failed: " + line)
 
 
 def send_all(payload):
-    """向所有订阅推送，返回 (成功数, 失败数)。"""
-    subs = load_subs()
+    """Log one batch and preserve the (success, failure) API."""
+    event = {
+        "started_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "source": {"hdu-daily": "daily", "hdu-test": "test"}.get(payload.get("tag"), "other"),
+    }
+    failures = Counter()
     ok = fail = 0
-    for s in subs:
-        good, _ = send_one(s, payload)
+    try:
+        subs = _read_subs()
+    except (OSError, ValueError):
+        event["batch_error"] = "subscriptions_unreadable"
+        subs = []
+    for sub in subs:
+        good, _ = send_one(sub, payload, failures)
         if good:
             ok += 1
         else:
             fail += 1
+    event.update(
+        finished_at=datetime.now().astimezone().isoformat(timespec="seconds"),
+        success=ok,
+        failed=fail,
+        reasons=dict(failures),
+    )
+    _record_batch(event)
     return ok, fail
