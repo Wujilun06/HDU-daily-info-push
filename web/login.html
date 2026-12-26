@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>登录 · HDU 信息整合</title>
+<meta name="theme-color" content="#ededed">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+  :root {
+    --oc-bg: #ededed; --oc-sub: #7a7a7a; --oc-line: #dcdcdc;
+    --oc-green: #95ec69; --oc-danger: #cf3b3b; --oc-text: #191919;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--oc-bg); color: var(--oc-text);
+    font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%;
+  }
+  .login {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-height: 100vh; min-height: 100dvh; padding: 24px;
+  }
+  .login-logo {
+    width: 88px; height: 88px; border-radius: 22px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  }
+  .login h1 { margin: 18px 0 4px; font-size: 20px; font-weight: 600; }
+  .login-sub { margin: 0 0 28px; font-size: 13px; color: var(--oc-sub); }
+  .login form { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 320px; }
+  .login input {
+    height: 48px; padding: 0 14px; border: 1px solid var(--oc-line);
+    border-radius: 10px; background: #fff;
+    /* 16px 是 iOS 不缩放输入框的门槛 */
+    font-size: 16px; outline: none;
+  }
+  .login input:focus { border-color: var(--oc-green); }
+  .login button[type='submit'] {
+    height: 48px; border: 0; border-radius: 10px;
+    background: var(--oc-green); color: #111; font-size: 16px; font-weight: 600;
+  }
+  .login button[type='submit']:disabled { background: #d8d8d8; color: #999; }
+  .login-error { min-height: 18px; margin: 0; font-size: 13px; color: var(--oc-danger); }
+</style>
+</head>
+<body>
+<div class="login">
+  <img class="login-logo" src="icons/icon-512.png" alt="">
+  <h1>HDU 信息整合</h1>
+  <p class="login-sub">杭电每日更新，点开就能看</p>
+  <form id="loginForm">
+    <input id="pwd" type="password" placeholder="密码" autocomplete="current-password" autofocus>
+    <button id="btn" type="submit" disabled>登录</button>
+    <p class="login-error" id="err"></p>
+  </form>
+</div>
+<script>
+(function () {
+  var pwd = document.getElementById('pwd');
+  var btn = document.getElementById('btn');
+  var err = document.getElementById('err');
+  var form = document.getElementById('loginForm');
+
+  pwd.addEventListener('input', function () {
+    btn.disabled = pwd.value.length === 0;
+  });
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = '登录中…';
+    err.textContent = '';
+    fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pwd.value })
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        return { ok: r.ok, j: j };
+      });
+    }).then(function (res) {
+      if (res.ok) { location.replace('/'); return; }
+      err.textContent = res.j.error || '密码不对';
+      btn.textContent = '登录';
+      btn.disabled = pwd.value.length === 0;
+    }).catch(function () {
+      err.textContent = '出了点问题，再试一次';
+      btn.textContent = '登录';
+      btn.disabled = false;
+    });
+  });
+})();
+</script>
+</body>
+</html>

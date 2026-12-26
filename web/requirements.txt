@@ -1,0 +1,2 @@
+-r ../daily_digest/requirements.txt
+pywebpush>=2.0

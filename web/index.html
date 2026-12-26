@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HDU信息整合</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="HDU 整合">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<meta name="description" content="杭电计算机学院官网文章每日整合 · 网页版">
+<link rel="icon" href="icons/favicon.ico" sizes="any">
+<link rel="icon" href="icons/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#2563eb">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="h-top">
+    <h1>HDU信息整合</h1>
+    <div class="h-actions">
+      <button id="settings" class="rbtn ghost" title="设置" aria-label="设置">⚙</button>
+      <button id="refresh" class="rbtn">↻ 刷新</button>
+    </div>
+  </div>
+  <p class="meta" id="meta">加载中…</p>
+  <div id="loginBar" class="loginbar" style="display:none">
+    <span>登录已失效，请重新登录 WebVPN 以继续抓取。</span>
+    <button id="login" class="lbtn">去登录</button>
+  </div>
+  <div class="datebar">
+    <input type="date" id="dateFrom" aria-label="起始日期">
+    <span class="tilde">～</span>
+    <input type="date" id="dateTo" aria-label="结束日期">
+    <span class="datequick">
+      <button id="dateToday" class="mini">今天</button>
+      <button id="dateAll" class="mini ghost">不限</button>
+    </span>
+  </div>
+  <div class="filters sitefilters" id="siteFilters"></div>
+  <div class="filters" id="filters"></div>
+  <input id="search" type="search" placeholder="搜索标题 / 摘要…">
+</header>
+<main id="list"></main>
+
+<!-- 设置面板 -->
+<div id="settingsPanel" class="panel" hidden>
+  <div class="panel-mask" id="panelMask"></div>
+  <div class="panel-body" role="dialog" aria-label="设置">
+    <div class="panel-head">
+      <h2>设置</h2>
+      <button id="panelClose" class="iconbtn" aria-label="关闭">✕</button>
+    </div>
+    <section class="psec">
+      <h3>数据源连通情况</h3>
+      <div id="srcList" class="plist"></div>
+      <!-- 新增数据源：宽度与数据源卡片一致、约两字高，居中一个「+」 -->
+      <button id="addSrc" class="addsrc" type="button" aria-label="新增数据源" title="新增数据源">
+        <span class="plus">+</span>
+      </button>
+    </section>
+    <section class="psec">
+      <h3 id="vpnTitle">WebVPN 登录状态</h3>
+      <div id="vpnRow" class="plist"></div>
+    </section>
+    <section class="psec" id="notifySec">
+      <h3>通知</h3>
+      <div class="plist">
+        <div class="prow">
+          <div class="pinfo">
+            <b>每日通知</b>
+            <small>每天定时抓取，有当日新文章就推送</small>
+          </div>
+          <label class="switch" aria-label="每日通知开关">
+            <input type="checkbox" id="notifyToggle">
+            <span class="knob"></span>
+          </label>
+        </div>
+        <div class="prow" id="notifTimeRow">
+          <div class="pinfo">
+            <b>推送时间</b>
+            <small>每天此时刻自动抓取并提醒</small>
+          </div>
+          <button id="notifTime" class="timechip">09:00</button>
+        </div>
+        <div id="wheelPop" class="wheel-pop" hidden>
+          <span class="wheel-arrow"></span>
+          <div class="wheel-head"><span>时</span><span>分</span></div>
+          <div class="wheel-body">
+            <div class="wheel" id="wheelHour"></div>
+            <div class="wheel" id="wheelMinute"></div>
+            <div class="wheel-sel"></div>
+          </div>
+          <div class="wheel-foot">
+            <button id="wheelCancel" class="wbtn ghost">取消</button>
+            <button id="wheelOk" class="wbtn primary">确认</button>
+          </div>
+        </div>
+        <div class="prow" id="pushTestRow">
+          <div class="pinfo"><b>测试推送</b><small>立即向已订阅的设备发一条通知</small></div>
+          <button id="pushTest" class="lbtn">发送</button>
+        </div>
+        <p class="pushhint" id="pushHint" hidden></p>
+      </div>
+    </section>
+    <section class="psec">
+      <h3>关于</h3>
+      <div id="aboutRow" class="plist"></div>
+    </section>
+    <section class="psec" id="debugSec" style="display:none">
+      <h3>调试工具</h3>
+      <div class="plist">
+        <div class="prow">
+          <div class="pinfo">
+            <b>通知能力测试</b>
+            <small>点击后 10 秒推送「今日各来源新增文章数量」（按文章发布日期统计）</small>
+          </div>
+          <button id="testNotify" class="lbtn">测试通知</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- 新增数据源弹窗：收集「建立一个新数据源」所需的最小信息 -->
+<div id="srcModal" class="modal" hidden>
+  <div class="modal-mask" id="srcModalMask"></div>
+  <div class="modal-body" role="dialog" aria-label="新增数据源">
+    <h2>新增数据源</h2>
+    <p class="modal-sub">填写该数据源的<b>文章列表页</b>信息。保存后会立刻抓取一次，
+      并加入每天的定时抓取。</p>
+
+    <label class="fld">
+      <span>数据源名称 <i>*</i></span>
+      <input id="srcName" type="text" autocomplete="off" placeholder="如：杭电教务处">
+    </label>
+
+    <label class="fld">
+      <span>列表页网址 <i>*</i></span>
+      <input id="srcUrl" type="url" autocomplete="off" inputmode="url"
+             placeholder="https://jwc.hdu.edu.cn/xxxx/list.htm">
+      <small class="fld-hint">填「栏目列表页」而非单篇文章页；链接需以 http:// 或 https:// 开头。</small>
+    </label>
+
+    <div class="fld">
+      <span>访问方式</span>
+      <div class="seg" id="srcVpn">
+        <button type="button" data-v="1" class="active">校内（WebVPN）</button>
+        <button type="button" data-v="0">公网（直连）</button>
+      </div>
+      <small class="fld-hint">校内地址经 WebVPN 代理访问（复用当前登录态）；公网地址直连。</small>
+    </div>
+
+    <p class="fld-err" id="srcErr"></p>
+
+    <div class="modal-foot">
+      <button id="srcCancel" class="wbtn ghost" type="button">取消</button>
+      <button id="srcOk" class="wbtn primary" type="button">保存并抓取</button>
+    </div>
+  </div>
+</div>
+
+<!-- 页脚：左侧应用名固定；右侧推送时刻在「每日通知」关闭时整段隐藏（见 app.js renderNotify） -->
+<footer id="foot"><span id="footLeft">HDU信息整合</span><span id="footRight"> · 每日 09:00 自动推送</span></footer>
+<script src="bridge.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

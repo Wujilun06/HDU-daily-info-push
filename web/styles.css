@@ -1,0 +1,258 @@
+:root{
+  --bg:#f5f6f8; --card:#ffffff; --ink:#1f2329; --sub:#6b7280;
+  --line:#e5e7eb; --accent:#2563eb; --accent-soft:#eff4ff; --warn:#b45309; --warn-bg:#fff7ed;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  line-height:1.6;-webkit-text-size-adjust:100%;
+  padding-bottom:env(safe-area-inset-bottom);
+}
+header{
+  padding:calc(env(safe-area-inset-top) + 12px) 14px 10px;
+  background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;
+}
+.h-top{display:flex;align-items:center;justify-content:space-between}
+h1{margin:0;font-size:19px;font-weight:700}
+.h-actions{display:flex;gap:8px;align-items:center}
+.rbtn{
+  border:1px solid var(--accent);background:#fff;color:var(--accent);
+  padding:7px 14px;border-radius:9px;font-size:13px;font-weight:600;cursor:pointer;
+}
+.rbtn:active{background:var(--accent-soft)}
+.rbtn.ghost{border-color:var(--line);color:var(--ink);padding:7px 10px;font-size:15px;line-height:1}
+.rbtn.ghost:active{background:#f3f4f6}
+.meta{margin:6px 0 8px;color:var(--sub);font-size:12.5px}
+.loginbar{
+  background:var(--warn-bg);border:1px solid #fed7aa;color:var(--warn);
+  font-size:13px;padding:9px 12px;border-radius:9px;margin-bottom:8px;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+}
+.lbtn{
+  border:none;background:var(--warn);color:#fff;padding:7px 14px;border-radius:8px;
+  font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;
+}
+/* 日期范围筛选 */
+.datebar{display:flex;align-items:center;gap:6px;margin:8px 0 2px;flex-wrap:wrap}
+.datebar input[type=date]{
+  flex:1 1 118px;min-width:0;max-width:100%;width:0;
+  border:1px solid var(--line);background:#fff;color:var(--ink);
+  padding:6px 8px;border-radius:8px;font-size:13px;font-family:inherit;
+  -webkit-appearance:none;appearance:none;
+}
+.datebar .tilde{color:var(--sub);font-size:12px;flex:0 0 auto}
+.datebar .datequick{display:flex;gap:6px;margin-left:auto;flex:0 0 auto}
+.datebar .mini{flex:0 0 auto}
+.mini{
+  border:1px solid var(--accent);background:#fff;color:var(--accent);
+  padding:6px 10px;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;
+}
+.mini.ghost{border-color:var(--line);color:var(--sub)}
+.mini:active{background:var(--accent-soft)}
+.mini.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.filters{display:flex;gap:7px;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch;margin-top:8px}
+/* 分类栏第一行：来源站点（计算机学院 / 教务处） */
+.sitefilters{margin-top:8px;margin-bottom:0;padding-bottom:2px}
+.filters button{
+  border:1px solid var(--line);background:#fff;color:var(--ink);
+  padding:5px 13px;border-radius:999px;font-size:12.5px;white-space:nowrap;cursor:pointer;
+}
+.filters button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+#search{
+  width:100%;border:1px solid var(--line);background:#fff;color:var(--ink);
+  padding:9px 12px;border-radius:9px;font-size:14px;outline:none;margin-top:4px;
+}
+main{max-width:760px;margin:0 auto;padding:12px 12px 40px}
+.card{
+  background:var(--card);border:1px solid var(--line);border-radius:12px;
+  margin-bottom:11px;overflow:hidden;transition:box-shadow .15s;
+}
+.card.open{box-shadow:0 6px 18px rgba(0,0,0,.08)}
+.chead{padding:13px 14px;cursor:pointer;display:flex;gap:10px;align-items:flex-start}
+.ctitle{flex:1;font-weight:600;font-size:15.5px;line-height:1.45}
+.csub{display:flex;justify-content:space-between;gap:10px;align-items:center;color:var(--sub);
+  font-size:12.5px;padding:0 14px 10px;margin-top:-4px}
+/* 分类彩色标签 */
+.ctag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:11.5px;font-weight:600;line-height:1.6}
+.csub .date{color:var(--sub);white-space:nowrap;font-size:12.5px}
+.cdetail{max-height:0;overflow:hidden;transition:max-height .25s ease;padding:0 14px}
+.card.open .cdetail{max-height:240px;padding:0 14px 14px;overflow-y:auto}
+.cdetail p{margin:0 0 12px;color:var(--ink);font-size:14px}
+.orig{
+  display:inline-block;background:var(--accent);color:#fff;text-decoration:none;
+  padding:9px 18px;border-radius:9px;font-size:14px;font-weight:600;
+}
+.orig:active{opacity:.85}
+.empty{text-align:center;color:var(--sub);padding:48px 16px;font-size:14px}
+.empty button{margin-top:14px;border:1px solid var(--accent);background:#fff;color:var(--accent);
+  padding:8px 18px;border-radius:8px;font-size:14px;cursor:pointer}
+footer{text-align:center;color:var(--sub);font-size:12px;padding:0 0 24px}
+
+/* ===== 设置面板 ===== */
+.panel{position:fixed;inset:0;z-index:20;display:flex;justify-content:flex-end}
+.panel[hidden]{display:none}
+.panel-mask{position:absolute;inset:0;background:rgba(17,24,39,.42)}
+.panel-body{
+  position:relative;width:min(86%,340px);height:100%;background:var(--card);
+  box-shadow:-8px 0 28px rgba(0,0,0,.16);overflow-y:auto;
+  padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 20px);
+  animation:slidein .2s ease;
+}
+@keyframes slidein{from{transform:translateX(24px);opacity:.4}to{transform:none;opacity:1}}
+.panel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.panel-head h2{margin:0;font-size:17px}
+.iconbtn{border:none;background:transparent;color:var(--sub);font-size:18px;cursor:pointer;padding:4px 8px;border-radius:8px}
+.iconbtn:active{background:#f3f4f6}
+.psec{margin-top:16px}
+.psec h3{margin:0 0 8px;font-size:13px;color:var(--sub);font-weight:600;letter-spacing:.02em}
+.plist{display:flex;flex-direction:column;gap:8px}
+.prow{display:flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--line);
+  border-radius:10px;padding:10px 12px}
+.pinfo{flex:1;min-width:0}
+.pinfo b{display:block;font-size:14px;font-weight:600}
+.pinfo small{display:block;color:var(--sub);font-size:12px;margin-top:1px;word-break:break-all}
+.dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto}
+.dot.ok{background:#16a34a;box-shadow:0 0 0 3px #dcfce7}
+.dot.warn{background:#d97706;box-shadow:0 0 0 3px #fef3c7}
+.pill{font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.pill.ok{background:#dcfce7;color:#15803d}
+.pill.warn{background:#fef3c7;color:#b45309}
+/* 自定义数据源的移除按钮（仅自定义源显示） */
+.delbtn{
+  flex:0 0 auto;border:1px solid var(--line);background:#fff;color:var(--sub);
+  width:24px;height:24px;line-height:1;border-radius:7px;font-size:12px;cursor:pointer;padding:0;
+}
+.delbtn:active{background:#fee2e2;border-color:#fecaca;color:#b91c1c}
+
+/* ===== 数据源：新增按钮（宽度与数据源卡片一致，约两字高，居中一个「+」） ===== */
+.addsrc{
+  display:flex;align-items:center;justify-content:center;
+  width:100%;min-height:56px;margin-top:8px;padding:0;
+  border:1px solid #d1d5db;background:#fff;border-radius:10px;
+  color:var(--sub);cursor:pointer;
+}
+.addsrc .plus{font-size:26px;line-height:1;font-weight:300}
+.addsrc:active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+
+/* ===== 通知设置：滑块开关 ===== */
+.switch{position:relative;display:inline-block;width:46px;height:27px;flex:0 0 auto;cursor:pointer}
+.switch input{position:absolute;opacity:0;width:0;height:0}
+.switch .knob{position:absolute;inset:0;background:#cbd1d9;border-radius:999px;transition:background .2s}
+.switch .knob::after{
+  content:"";position:absolute;top:3px;left:3px;width:21px;height:21px;background:#fff;
+  border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .2s;
+}
+.switch input:checked + .knob{background:var(--accent)}
+.switch input:checked + .knob::after{transform:translateX(19px)}
+
+/* ===== 通知设置：时间胶囊 ===== */
+.timechip{
+  border:1px solid var(--line);background:#fff;color:var(--ink);font-weight:600;font-size:14px;
+  padding:6px 14px;border-radius:9px;cursor:pointer;letter-spacing:.02em;
+  font-variant-numeric:tabular-nums;
+}
+.timechip:active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+/* 每日通知关闭时：时间胶囊置灰、不可点击 */
+.timechip:disabled,
+.timechip.disabled{
+  background:#f3f4f6;border-color:var(--line);color:#a6adb8;
+  cursor:not-allowed;pointer-events:none;
+}
+/* 每日通知关闭时：整行（含说明文字）灰化，但仍可见（不再隐藏） */
+.prow.disabled{background:#f3f4f6;border-color:#eceef1}
+.prow.disabled .pinfo b{color:#9aa1ab}
+.prow.disabled .pinfo small{color:#b7bcc5}
+
+/* ===== 通知设置：时分滚轮选择弹层 ===== */
+.wheel-pop{
+  position:relative;background:#fff;border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 10px 30px rgba(0,0,0,.14);padding:10px 12px 12px;margin-top:4px;
+  animation:pop .16s ease;
+}
+@keyframes pop{from{transform:translateY(-6px);opacity:0}to{transform:none;opacity:1}}
+.wheel-arrow{
+  position:absolute;top:-7px;left:50%;transform:translateX(-50%);width:0;height:0;
+  border-left:7px solid transparent;border-right:7px solid transparent;
+  border-bottom:7px solid #fff;filter:drop-shadow(0 -1px 0 var(--line));
+}
+.wheel-head{display:flex;padding:2px 0 6px}
+.wheel-head span{flex:1;text-align:center;font-size:13px;font-weight:700;color:var(--ink)}
+.wheel-body{position:relative;display:flex;height:180px;overflow:hidden}
+.wheel-body::before,.wheel-body::after{
+  content:"";position:absolute;left:0;right:0;height:44px;pointer-events:none;z-index:2;
+}
+.wheel-body::before{top:0;background:linear-gradient(#fff,rgba(255,255,255,0))}
+.wheel-body::after{bottom:0;background:linear-gradient(rgba(255,255,255,0),#fff)}
+/* 上下各留 72px = (180-36)/2：使 scrollTop = i*36 时第 i 项正好落在中间选中框内。
+   ⚠ 这段 padding 不能省 —— 省掉后选中项会贴在滚轮顶部（「选中的时间在画面上方」的 bug）。
+   全局 *{box-sizing:border-box} 下 height:180px 仍是可视高度，padding 计入滚动内容，
+   因此 i=0 与 i=末项 时也能精确居中（最大 scrollTop 恰好 = 末项下标*36）。 */
+.wheel{
+  flex:1;height:180px;padding:72px 0;overflow-y:auto;scroll-snap-type:y mandatory;
+  -webkit-overflow-scrolling:touch;scrollbar-width:none;outline:none;
+}
+.wheel::-webkit-scrollbar{display:none}
+.wheel-item{
+  height:36px;line-height:36px;text-align:center;font-size:17px;color:#c2c8d0;
+  scroll-snap-align:center;font-variant-numeric:tabular-nums;transition:color .12s;
+}
+.wheel-item.sel{color:var(--ink);font-weight:700}
+.wheel-sel{
+  position:absolute;left:0;right:0;top:72px;height:36px;pointer-events:none;z-index:1;
+  border-top:1px solid #d1d5db;border-bottom:1px solid #d1d5db;
+}
+.wheel-foot{
+  display:flex;justify-content:flex-end;gap:10px;
+  padding-top:12px;margin-top:8px;border-top:1px solid var(--line);
+}
+.wbtn{border-radius:9px;font-size:14px;font-weight:600;padding:8px 18px;cursor:pointer;border:1px solid transparent}
+.wbtn.ghost{background:#fff;border-color:var(--line);color:var(--ink)}
+.wbtn.ghost:active{background:#f3f4f6}
+.wbtn.primary{background:var(--accent);color:#fff}
+.wbtn.primary:active{opacity:.88}
+
+/* ===== 通用弹窗（新增数据源） ===== */
+.modal{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:18px}
+.modal[hidden]{display:none}
+.modal-mask{position:absolute;inset:0;background:rgba(17,24,39,.45)}
+.modal-body{
+  position:relative;width:100%;max-width:340px;max-height:86vh;overflow-y:auto;
+  background:var(--card);border-radius:16px;
+  padding:16px 16px calc(env(safe-area-inset-bottom) + 16px);
+  box-shadow:0 18px 48px rgba(0,0,0,.24);animation:modalin .18s ease;
+}
+@keyframes modalin{from{transform:translateY(10px) scale(.98);opacity:0}to{transform:none;opacity:1}}
+.modal-body h2{margin:0 0 5px;font-size:17px}
+.modal-sub{margin:0 0 14px;color:var(--sub);font-size:12.5px;line-height:1.6}
+.modal-sub b{color:var(--ink);font-weight:600}
+.fld{display:block;margin-bottom:13px}
+.fld > span{display:block;font-size:12.5px;color:var(--sub);font-weight:600;margin-bottom:5px}
+.fld > span i{color:#dc2626;font-style:normal}
+.fld input[type=text],
+.fld input[type=url]{
+  width:100%;border:1px solid var(--line);background:#fff;color:var(--ink);
+  border-radius:9px;padding:9px 11px;font-size:14px;font-family:inherit;outline:none;
+}
+.fld input[type=text]:focus,
+.fld input[type=url]:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.fld-hint{display:block;color:var(--sub);font-size:11.5px;line-height:1.5;margin-top:5px}
+.fld-err{color:#b91c1c;font-size:12.5px;line-height:1.5;min-height:19px;margin:0 0 6px}
+/* 二选一：访问方式 */
+.seg{display:flex;gap:6px}
+.seg button{
+  flex:1;border:1px solid var(--line);background:#fff;color:var(--ink);
+  border-radius:9px;padding:9px 4px;font-size:12.5px;font-weight:600;cursor:pointer;
+}
+.seg button.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.seg button:active{opacity:.9}
+.modal-foot{display:flex;justify-content:flex-end;gap:10px;margin-top:4px}
+
+/* 网页版推送状态提示（设置面板内） */
+.pushhint{margin:8px 0 0;padding:9px 12px;border-radius:8px;background:var(--warn-bg);
+  color:var(--warn);font-size:12.5px;line-height:1.5}
+
+/* 「学院转发的教务处通知」小标记 */
+.jwcdot{font-size:10px;line-height:1.5;color:var(--sub);border:1px solid var(--line);
+  border-radius:999px;padding:0 6px;margin-left:6px;white-space:nowrap}

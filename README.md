@@ -2,7 +2,7 @@
 
 # 杭电每日信息整合推送
 
-用 iPhone 通过 Tailscale 访问杭电资讯网页，从主屏幕查看计算机学院的公告、教学信息和新闻。
+用 iPhone 通过 Tailscale 访问杭电资讯网页，从主屏幕查看计算机学院和教务处的公告、教学信息和新闻。
 
 <p>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Wujilun06/HDU-daily-info-push" alt="软件许可证 MIT" /></a>
@@ -11,7 +11,7 @@
 <p>
   <a href="#安装">添加到主屏幕</a> ·
   <a href="#使用">日常使用</a> ·
-  <a href="#网页预览">网页预览</a> ·
+  <a href="#网页服务部署">部署服务</a> ·
   <a href="#android-适配">Android 适配</a> ·
   <a href="#常见问题">常见问题</a>
 </p>
@@ -24,7 +24,8 @@
 - [背景](#背景)
 - [安装](#安装)
 - [使用](#使用)
-- [网页预览](#网页预览)
+- [网页服务部署](#网页服务部署)
+- [Android 页面预览](#android-页面预览)
 - [Android 适配](#android-适配)
 - [开发与验证](#开发与验证)
 - [常见问题](#常见问题)
@@ -36,17 +37,20 @@
 
 网页供获授权的设备通过 Tailscale 访问。请私下分享访问地址，避免在公开文档、截图和问题反馈中暴露设备名、内网地址、登录凭据或文章中的个人信息。添加到主屏幕只会保存访问入口，打开页面时仍需有权连接服务主机。
 
+服务端的本机配置放在仓库根目录的 `private_config.json`，字段见 [配置样例](private_config.example.json)。请将运行数据、密钥、推送订阅、登录信息和截图保留在本机，提交前检查暂存区。
+
 ## 背景
 
 日常使用的入口是 **iPhone 主屏幕上的网页**。网页由一台 Windows 主机提供，Tailscale 负责连接手机与主机。读者只需要网页地址和相应的访问权限，无需编译客户端。
 
 | 使用场景 | 从哪里开始 | 数据与运行方式 |
 | --- | --- | --- |
-| 在 iPhone 上查阅资讯 | [添加到主屏幕](#安装) | 访问主机已部署的网页，内容由部署端提供 |
-| 在电脑上调试页面 | [网页预览](#网页预览) | 读取仓库中的静态样例，便于检查布局和筛选 |
-| 在 Android 设备上独立抓取 | [Android 适配](#android-适配) | 由 Kotlin 抓取栏目，WebView 展示结果，WorkManager 调度本地通知 |
+| 在 iPhone 上查阅资讯 | [添加到主屏幕](#安装) | Safari 打开服务主机的网页，登录后查看资讯 |
+| 部署或维护网站 | [网页服务部署](#网页服务部署) | [web/](web/) 提供页面、接口与调度，[daily_digest/](daily_digest/) 负责抓取和处理 |
+| 在 Android 上独立使用 | [Android 适配](#android-适配) | Kotlin 在设备端抓取，WebView 展示结果，WorkManager 调度通知 |
+| 调试 Android 内嵌页面 | [Android 页面预览](#android-页面预览) | 浏览器读取静态样例，不连接实际服务 |
 
-当前仓库提供[网页资源](android_app/www/)、[Android 工程](android_app/)和独立的[公众号实验](wechat_lite_test/README.md)。旧版 `daily_digest/` 已移除。主机上的实际服务配置和数据更新任务未随仓库提供，克隆仓库可以预览页面，无法直接复现线上数据更新。
+网页端从 [web/server.py](web/server.py) 启动，使用 [web/index.html](web/index.html) 和 [web/app.js](web/app.js)。Android 的内嵌页面在 [android_app/www/](android_app/www/)，两套前端需要分别维护。[公众号实验](wechat_lite_test/README.md)保留为独立的测试工具。
 
 ## 安装
 
@@ -72,11 +76,34 @@
 iPhone 主屏幕 → 资讯首页 → 选择日期或栏目 → 打开原文
 ```
 
-网页内容是否更新取决于主机端服务。Android 的定时抓取与本地通知只在 Android 客户端运行，添加网页图标不会启用这些任务。
+主机上的服务进程负责网页端的定时更新。iPhone 通过网页读取结果。Web Push 需要用户授权并订阅，添加图标本身不会启用通知。Android 的 WorkManager 任务在 Android 设备上独立运行。
 
-## 网页预览
+## 网页服务部署
 
-开发者可用 Git 和 Python 3 在电脑上预览[网页前端](android_app/www/index.html)。在 PowerShell 中运行以下命令。
+推荐使用 Python 3.11 或 3.12。从仓库根目录运行以下 PowerShell 命令。已有服务的主机上，请先在独立副本验证，避免两个调度器写入同一份缓存。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r web\requirements.txt
+if (!(Test-Path -LiteralPath private_config.json)) {
+    Copy-Item -LiteralPath private_config.example.json -Destination private_config.json
+}
+notepad private_config.json
+```
+
+在本地 JSON 中把 `web_password` 设为独立的强密码。仅在校外需要代理时填写本人获授权的 `webvpn_cookie`。可选的模型摘要需在本地配置中填写 `llm_api_key`，并在栏目配置中启用。启用前确认文章内容可以发送到选定的模型服务。
+
+```powershell
+.\.venv\Scripts\python.exe web\server.py --host 127.0.0.1 --port 8088
+```
+
+先在服务主机访问 `http://127.0.0.1:8088/api/health`，检查 `ok` 和 `auth`。再打开首页登录。手机使用 Tailscale Serve 提供的私有 HTTPS 地址，转发目标为本机 8088 端口。已有映射时先核对转发目标。详见[网页部署说明](web/README.md)。
+
+[栏目样例](daily_digest/config.example.yaml)内置计算机学院和教务处的 14 个列表页。自定义部署可复制为同目录的 `config.yaml`，服务优先读取本地文件。缺少登录密码时服务拒绝登录。抓取进程默认每天 12:00 按服务主机时间执行，通知设置可调整时刻。重启前先确认备份了 `web/data/` 和本地配置，避免丢失订阅、密钥和调度记录。
+
+## Android 页面预览
+
+开发者可用 Git 和 Python 3 在电脑上预览[Android 内嵌页面](android_app/www/index.html)。在 PowerShell 中运行以下命令。
 
 ```powershell
 git clone https://github.com/Wujilun06/HDU-daily-info-push.git
@@ -84,7 +111,7 @@ cd HDU-daily-info-push
 python -m http.server 8000 --bind 127.0.0.1 --directory android_app/www
 ```
 
-在同一台电脑上打开 `http://127.0.0.1:8000/`，切到「全部」查看 [articles.json](android_app/www/articles.json) 中的样例。这个地址只供本机预览，不要把它添加到 iPhone 主屏幕。
+在同一台电脑上打开 `http://127.0.0.1:8000/`，切到「全部」查看 [articles.json](android_app/www/articles.json) 中的样例。这是 Android 页面调试入口，iPhone 主屏幕应使用部署后的网页服务地址。
 
 [app.js](android_app/www/app.js) 在浏览器里没有原生桥接时读取同目录的 JSON，点击刷新会重新读取该文件。只启动静态服务器不会抓取新文章。网页清单见 [manifest.webmanifest](android_app/www/manifest.webmanifest)。
 
@@ -152,6 +179,14 @@ adb install -r .\app\build\outputs\apk\debug\app-debug.apk
 ## 开发与验证
 
 在 iPhone 上验证网页时，分别从 Safari 和主屏幕打开同一个页面，检查加载、刷新、筛选和原文跳转。主机端更新后，再从手机核对一篇已知文章的标题和发布日期。
+
+### 网页服务
+
+安装网页依赖后，在仓库根目录运行离线测试。测试使用临时数据目录、合成文章和随机回环端口，覆盖登录、资源访问、去重、缓存读写及定时补推判断。
+
+```powershell
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -v
+```
 
 ### Android 工程
 
