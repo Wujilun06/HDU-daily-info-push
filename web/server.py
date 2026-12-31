@@ -103,6 +103,7 @@ DEFAULT_NOTIFY = {"enabled": False, "hour": 12, "minute": 0}
 
 APP_VERSION = "1.0"
 SUMMARY_CACHE_DAYS = 7
+PUSH_HISTORY_DAYS = 180
 FETCH_WORKERS = 8
 
 _fetch_lock = threading.Lock()
@@ -213,7 +214,12 @@ def _summaries_for(articles, llm_cfg):
         with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as ex:
             for a, s in ex.map(work, todo):
                 a["title"] = s.get("title") or a.get("title") or "(无标题)"
-                a["summary"] = s.get("summary") or ""
+                summary = (s.get("summary") or "").strip()
+                if not summary:
+                    # 详情页临时不可用时保留旧摘要，不延长详情缓存的有效期。
+                    a["summary"] = a.get("summary") or cache.get(a["link"], {}).get("summary") or ""
+                    continue
+                a["summary"] = summary
                 cache[a["link"]] = {
                     "title": a["title"],
                     "summary": a["summary"],
@@ -230,6 +236,14 @@ def fetch_once():
     cfg = load_config()
     defs = source_defs(cfg)
 
+    prev_cache = load_json(ARTICLES_CACHE, {}) or {}
+    prev_articles = prev_cache.get("articles") or []
+    summaries = {a["link"]: a["summary"] for a in prev_articles if a.get("link") and a.get("summary")}
+    prev_by_source = {}
+    for a in prev_articles:
+        key = (a.get("site") or "", a.get("source") or "")
+        prev_by_source.setdefault(key, []).append(a)
+
     # 各板块列表页互相独立，并发抓（8 个源串行要 8~10s，并发后 2~3s）
     def fetch_one(source):
         fn = fetcher.DISPATCH.get(source.get("type"))
@@ -237,16 +251,22 @@ def fetch_once():
             print(f"[warn] unknown source type: {source.get('type')}")
             return []
         try:
-            return fn(source)
+            return fn(source) or []
         except Exception as e:  # noqa: BLE001
             print(f"[warn] source {source.get('id')} failed: {e}")
             return []
 
     raw = []
+    issues = []
     if defs:
         with ThreadPoolExecutor(max_workers=min(FETCH_WORKERS, len(defs))) as ex:
-            for items in ex.map(fetch_one, defs):
-                raw.extend(items)
+            for source, items in zip(defs, ex.map(fetch_one, defs)):
+                if items:
+                    raw.extend(items)
+                else:
+                    # 列表为空也可能是网页结构变化。只回退本次仍启用的栏目。
+                    issues.append({"site": source.get("site") or source["name"],
+                                   "source": source["name"], "cachedCount": 0})
 
     # 公众号源暂时停用：目前只能收录「在微信里打开过」的文章，达不到自动化的要求。
     # 等找到稳定的自动获取方式（公众号后台 appmsg 冷却 / 其他方案）再把开关打开；
@@ -259,21 +279,39 @@ def fetch_once():
             print(f"[warn] 公众号文章读取失败：{e}")
 
     seen_links, seen_titles = set(), set()
-    articles = []
-    for a in raw:
+
+    def accept(a):
         link = a.get("link") or ""
         title = (a.get("title") or "").strip()
         # 同一站点同标题只留一条：教务处「通知公告」和「考试管理」常各发一份同一通知，
         # 链接不同、link 去重拦不住，但内容是重复的。
         site_title = (a.get("site") or "", title)
         if not link or link in seen_links or site_title in seen_titles:
-            continue
+            return False
         seen_links.add(link)
         seen_titles.add(site_title)
+        return True
+
+    articles = []
+    for a in raw:
+        if not accept(a):
+            continue
         a["category"] = classifier.classify(a, cfg.get("categories", []))
         articles.append(a)
 
     _summaries_for(articles, cfg.get("llm", {}) or {})
+    for a in articles:
+        if not a.get("summary"):
+            a["summary"] = summaries.get(a["link"], "")
+        # 详情页可能会补全列表中被截断的标题。
+        seen_titles.add((a.get("site") or "", (a.get("title") or "").strip()))
+
+    # 新抓的文章优先去重。回退项已带有摘要，不再请求详情页。
+    for issue in issues:
+        for old in prev_by_source.get((issue["site"], issue["source"]), []):
+            if accept(old):
+                articles.append(dict(old, cached=True))
+                issue["cachedCount"] += 1
 
     # 学院里转发的教务处通知：标题归一化后和教务处站点的文章比对
     # （完全相同，或长标题互相包含，视为同一份通知被学院转载）
@@ -290,10 +328,12 @@ def fetch_once():
             "published": _date_str(a.get("published")),
             "summary": a.get("summary") or "",
             "jwc_related": bool(a.get("jwc_related")),
+            "cached": bool(a.get("cached")),
         })
     out.sort(key=lambda x: x.get("published") or "", reverse=True)
 
-    save_json(ARTICLES_CACHE, {"lastUpdate": _now(), "articles": out})
+    updated = _now() if raw else prev_cache.get("lastUpdate", "")
+    save_json(ARTICLES_CACHE, {"lastUpdate": updated, "articles": out, "sourceIssues": issues})
     print(f"[fetch] done: {len(out)} articles, jwc-related {sum(1 for x in out if x['jwc_related'])}")
     return out
 
@@ -359,17 +399,19 @@ def refresh(force=True):
 
 def state_payload(with_fetch=False):
     cache = load_json(ARTICLES_CACHE, {})
-    articles = cache.get("articles") or []
-    if with_fetch or not articles:
+    if with_fetch or not cache.get("articles"):
         try:
-            articles = refresh()
-            cache = {"lastUpdate": _now(), "articles": articles}
+            refresh()
+            cache = load_json(ARTICLES_CACHE, cache)
         except Exception as e:  # noqa: BLE001
             print(f"[error] refresh failed: {e}")
             traceback.print_exc()
+            cache["refreshFailed"] = True
     notify = load_json(NOTIFY_FILE, DEFAULT_NOTIFY)
     return {
-        "articles": articles,
+        "articles": cache.get("articles") or [],
+        "sourceIssues": cache.get("sourceIssues") or [],
+        "refreshFailed": cache.get("refreshFailed", False),
         "loggedIn": True,          # 网页版由后端持有会话，前端不需要登录态
         "lastUpdate": cache.get("lastUpdate") or "",
         "debug": False,
@@ -429,8 +471,50 @@ def _sched_plan(state, now, hour, minute, enabled, push_ok):
     return [], state
 
 
+def _prune_push_history(state, today):
+    """迁移旧版快照，并按最后一次实际抓到链接的日期清理。today 为本机日期。"""
+    cutoff = (today - timedelta(days=PUSH_HISTORY_DAYS - 1)).isoformat()
+    stamp = today.isoformat()
+    legacy = state.pop("lastPushedLinks", None)
+    history = state.get("linkLastSeen", {})
+    if legacy:
+        last = state.get("lastPushDate") or stamp
+        for link in legacy:
+            if link:
+                history.setdefault(link, last)
+    recent = {link: seen for link, seen in history.items()
+              if isinstance(seen, str) and cutoff <= seen <= stamp}
+    if legacy or len(recent) != len(history):
+        state["linkLastSeen"] = recent
+        return True
+    return legacy is not None
+
+
+def _send_daily(state, articles, today):
+    """与保留期内的链接比较。首次建立基线时只报告当天发布的文章。"""
+    history = state.get("linkLastSeen", {})
+    current = {a["link"]: a.get("published") for a in articles
+               if a.get("link") and not a.get("cached")}
+    if "linkLastSeen" in state:
+        count = len(current.keys() - history.keys())
+    else:
+        count = sum(published == today for published in current.values())
+    body = f"新增 {count} 篇文章，点开查看" if count else "今日无新增文章"
+    ok, fail = push_mod.send_all({
+        "title": "HDU 信息整合",
+        "body": body,
+        "url": "/?all=1",
+        "tag": "hdu-daily",
+    })
+    print(f"[sched] 推送（{body}）成功 {ok} / 失败 {fail}")
+    if current:
+        history.update(dict.fromkeys(current, today))
+        state["linkLastSeen"] = history
+    state.update(lastPushDate=today, pendingPushAt="")
+
+
 def scheduler_loop():
-    """每天在设定时刻抓一次；今日有新增且推送开启时发 Web Push。
+    """每天在设定时刻抓一次；推送开启时报告新增篇数。
 
     `data/scheduler.json` 记录：
       - lastRunDate   ：今天是否已经抓过
@@ -438,6 +522,7 @@ def scheduler_loop():
       - pendingPushAt ：服务启动晚于推送时间时，挂到下一个整点补推
     """
     state = load_json(SCHED_STATE, {}) or {}
+    last_cleanup = None
     while True:
         try:
             nd = load_json(NOTIFY_FILE, DEFAULT_NOTIFY)
@@ -446,6 +531,12 @@ def scheduler_loop():
             enabled = bool(nd.get("enabled"))
             now = datetime.now()
             today = now.strftime("%Y-%m-%d")
+
+            # 即使关闭推送，也在启动和跨日后清理过期记录。
+            if last_cleanup != today:
+                if _prune_push_history(state, now.date()):
+                    save_json(SCHED_STATE, state)
+                last_cleanup = today
 
             actions, state = _sched_plan(state, now, hour, minute, enabled, PUSH_AVAILABLE)
             for act in actions:
@@ -463,27 +554,7 @@ def scheduler_loop():
                     print(f"[sched] 今天还没推过，安排到 {state.get('pendingPushAt')} 补推")
                 elif act == "push":
                     articles = load_json(ARTICLES_CACHE, {}).get("articles") or []
-                    last_links = set(state.get("lastPushedLinks") or [])
-                    if last_links:
-                        # 口径：上次推送之后新抓到的（不管发布时间是今天还是昨天下午）
-                        fresh = [a for a in articles
-                                 if a.get("link") and a.get("link") not in last_links]
-                    else:
-                        # 第一次：只把「今天发布」算新，避免把历史全推一遍
-                        fresh = [a for a in articles if a.get("published") == today]
-                    body = (f"今日新增 {len(fresh)} 篇，点开查看" if fresh
-                            else "今日无新增文章")
-                    ok, fail = push_mod.send_all({
-                        "title": "HDU 信息整合",
-                        "body": body,
-                        "url": "/",
-                        "tag": "hdu-daily",
-                    })
-                    print(f"[sched] 推送（{body}）成功 {ok} / 失败 {fail}")
-                    # 不管有没有新增都算处理过；记录链接快照供下次比对
-                    state["lastPushDate"] = today
-                    state["lastPushedLinks"] = [a.get("link") for a in articles if a.get("link")]
-                    state["pendingPushAt"] = ""
+                    _send_daily(state, articles, today)
             if actions:
                 save_json(SCHED_STATE, state)
         except Exception as e:  # noqa: BLE001
@@ -577,7 +648,8 @@ class Handler(BaseHTTPRequestHandler):
         if urlsplit(self.path).path.startswith("/api/"):
             self.send_json({"error": "未登录", "code": "unauthorized"}, 401)
         else:
-            self._redirect("/login")
+            from_push = urlsplit(self.path).path in ("/", "/index.html") and self._query().get("all") == ["1"]
+            self._redirect("/login?all=1" if from_push else "/login")
 
     def _send_json_with_cookie(self, obj, cookie, status=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -594,7 +666,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def serve_login(self):
         if self._authed():
-            self._redirect("/")
+            self._redirect("/?all=1" if self._query().get("all") == ["1"] else "/")
             return
         try:
             with open(LOGIN_HTML, "rb") as f:

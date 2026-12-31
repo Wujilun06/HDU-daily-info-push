@@ -89,7 +89,11 @@
         return { ok: r.ok, j: j };
       });
     }).then(function (res) {
-      if (res.ok) { location.replace('/'); return; }
+      if (res.ok) {
+        var all = new URLSearchParams(location.search).get('all') === '1';
+        location.replace(all ? '/?all=1' : '/');
+        return;
+      }
       err.textContent = res.j.error || '密码不对';
       btn.textContent = '登录';
       btn.disabled = pwd.value.length === 0;

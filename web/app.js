@@ -10,7 +10,7 @@
   var APP_BUILD = 1;
 
   var state = {
-    articles: [], loggedIn: true, lastUpdate: '',
+    articles: [], sourceIssues: [], refreshFailed: false, loggedIn: true, lastUpdate: '',
     debug: false,
     notify: { enabled: true, hour: 9, minute: 0 },
     // 用户自定义数据源（[{name, url, vpn}]，与原生 hdu_prefs 里的 custom_sources 同步）
@@ -94,6 +94,12 @@
       $('#meta').textContent = '登录已失效，请重新登录';
     } else {
       var left = state.refreshNote || '已登录';
+      if (state.refreshFailed) {
+        left = state.articles.length ? '刷新失败，显示上次结果' : '加载失败，请重试';
+      } else if (state.sourceIssues.length) {
+        var cached = state.sourceIssues.some(function (s) { return s.cachedCount > 0; });
+        left = state.sourceIssues.length + ' 个栏目未更新' + (cached ? '，已保留缓存' : '');
+      }
       $('#meta').textContent = left + ' · 更新于 ' + (state.lastUpdate || '—');
     }
     $('#loginBar').style.display = state.loggedIn ? 'none' : 'flex';
@@ -334,6 +340,7 @@
         '<span class="copy"><span class="ctitle">' + esc(a.title) + '</span>' +
         '<span class="csub"><span class="ctag">' + esc(tag) + '</span>' +
         (a.jwc_related ? '<span class="jwcdot" title="学院转发的教务处通知">转</span>' : '') +
+        (a.cached ? '<span class="jwcdot">缓存</span>' : '') +
         '<span class="date">' + esc(pubDate(a)) + '</span></span></span>' +
         '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>' +
         '<div class="cdetail" id="detail-' + i + '" hidden><p>' + esc(a.summary || '') + '</p>' +
@@ -362,6 +369,8 @@
   function applyData(res) {
     if (!res) return;
     state.articles = res.articles || [];
+    state.sourceIssues = res.sourceIssues || [];
+    state.refreshFailed = !!res.refreshFailed;
     state.loggedIn = res.loggedIn !== false;
     state.lastUpdate = res.lastUpdate || '';
     state.debug = res.debug === true;
@@ -378,7 +387,7 @@
       if (vt) vt.textContent = '后端状态';
     }
     // 1) 数据源连通情况（按 site 聚合；自定义源即便还没抓到文章也要出现）
-    var sites = {};
+    var sites = Object.create(null);
     (state.articles || []).forEach(function (a) {
       var name = a.site || a.source || '未知来源';
       if (!sites[name]) sites[name] = { count: 0, latest: '' };
@@ -391,6 +400,11 @@
       sites[s.name].custom = true;
       sites[s.name].url = s.url;
     });
+    state.sourceIssues.forEach(function (issue) {
+      var site = sites[issue.site] || (sites[issue.site] = { count: 0, latest: '' });
+      if (!site.issues) site.issues = [];
+      site.issues.push(issue.source + (issue.cachedCount ? '（缓存 ' + issue.cachedCount + ' 篇）' : '（未更新）'));
+    });
     var names = Object.keys(sites);
     var html = '';
     if (!names.length) {
@@ -400,13 +414,15 @@
       names.forEach(function (n) {
         var it = sites[n];
         // 连通 = 已登录且确实抓到了文章；自定义源尚未抓到文章时显示「待抓取」
-        var ok = state.loggedIn && it.count > 0;
-        var pill = !state.loggedIn ? '待登录' : (it.count > 0 ? '连通' : '待抓取');
+        var ok = state.loggedIn && !state.refreshFailed && !it.issues && it.count > 0;
+        var pill = !state.loggedIn ? '待登录' : ok ? '连通' :
+          (it.issues || state.refreshFailed ? '未更新' : '待抓取');
         html += '<div class="prow">' +
           '<span class="dot ' + (ok ? 'ok' : 'warn') + '"></span>' +
           '<div class="pinfo"><b>' + esc(n) + '</b><small>' +
           (it.count > 0 ? it.count + ' 篇' : '尚未抓到文章') +
-          (it.latest ? ' · 最近 ' + esc(it.latest) : '') + '</small></div>' +
+          (it.latest ? ' · 最近 ' + esc(it.latest) : '') + '</small>' +
+          (it.issues ? '<small>' + esc(it.issues.join('、')) + '</small>' : '') + '</div>' +
           (it.custom ? '<button class="delbtn" type="button" data-url="' + esc(it.url) +
             '" title="移除该数据源">✕</button>' : '') +
           '<span class="pill ' + (ok ? 'ok' : 'warn') + '">' + pill + '</span>' +
@@ -571,6 +587,7 @@
     var label = def ? def.name : url;
     if (!window.confirm('移除数据源「' + label + '」？已抓到的文章会一并从列表移除。')) return;
     state.sources = state.sources.filter(function (s) { return s.url !== url; });
+    state.sourceIssues = state.sourceIssues.filter(function (s) { return s.site !== label; });
     // 连同该源已抓到的文章一起从本地列表移除，避免剩下一行无法再操作的「连通」记录
     // （下一次抓取原生侧也不会再返回它，口径一致）
     state.articles = state.articles.filter(function (a) {

@@ -20,7 +20,10 @@
         if (!r.ok) {
           // 会话过期：直接回登录页，别让页面停在「刷新失败：未登录」
           if (r.status === 401 && path.indexOf('/api/auth/') !== 0) {
-            if (location.pathname !== '/login') location.replace('/login');
+            if (location.pathname !== '/login') {
+              var all = new URLSearchParams(location.search).get('all') === '1';
+              location.replace(all ? '/login?all=1' : '/login');
+            }
             throw new Error('登录已失效，请重新登录');
           }
           throw new Error((j && (j.error || j.message)) || ('HTTP ' + r.status));
@@ -57,7 +60,8 @@
     /* 读缓存；首次打开没有缓存时自动抓一次（手机端等一会儿就有内容） */
     getArticles: function () {
       return api('/api/state').then(function (s) {
-        if (s && s.articles && s.articles.length) return s;
+        if (s && (s.refreshFailed || (s.sourceIssues && s.sourceIssues.length) ||
+                  (s.articles && s.articles.length))) return s;
         setMeta('首次加载，正在抓取官网…');
         return api('/api/refresh', 'POST').catch(function () { return s; });
       });

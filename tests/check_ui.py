@@ -23,7 +23,11 @@ ARTICLES = [
 
 def respond(route, root):
     path = urlsplit(route.request.url).path.lstrip("/") or "index.html"
-    if path in {"index.html", "app.js", "styles.css", "bridge.js", "login.html", "icons/icon-512.png"}:
+    if path == "login":
+        route.fulfill(path=root / "login.html")
+    elif path == "api/auth/login":
+        route.fulfill(json={"ok": True})
+    elif path in {"index.html", "app.js", "styles.css", "bridge.js", "icons/icon-512.png"}:
         route.fulfill(path=root / path)
     elif path in {"api/state", "api/refresh"}:
         route.fulfill(json={"articles": ARTICLES, "lastUpdate": "2026-03-09 09:00"})
@@ -131,11 +135,35 @@ def check(browser, web, shots):
         expect(cards).to_have_count(len(ARTICLES))
         capture("desktop")
         page.set_viewport_size({"width": 390, "height": 844})
-        page.goto("https://example.invalid/login.html")
+        page.route("**/api/state", lambda r: r.fulfill(status=401, json={}), times=1)
+        page.goto("https://example.invalid/?all=1")
+        expect(page).to_have_url("https://example.invalid/login?all=1")
         expect(page.locator("#btn")).to_be_disabled()
         page.fill("#pwd", "fixture")
         expect(page.locator("#btn")).to_be_enabled()
         capture("login")
+        page.click("#btn")
+        expect(page).to_have_url("https://example.invalid/?all=1")
+        expect(cards).to_have_count(len(ARTICLES))
+        expect(page.locator("#dateAll")).to_have_attribute("aria-pressed", "true")
+        page.route("**/api/refresh", lambda r: r.fulfill(json={
+            "articles": [dict(ARTICLES[0], cached=True), *ARTICLES[1:]],
+            "sourceIssues": [dict(site="计算机学院", source="通知公告", cachedCount=1)],
+        }), times=1)
+        page.click("#refresh")
+        expect(page.locator("#meta")).to_contain_text("已保留缓存")
+        expect(cards.first).to_contain_text("缓存")
+        page.click("#settings")
+        expect(page.locator("#srcList")).to_contain_text("通知公告（缓存 1 篇）")
+        page.click("#panelClose")
+        page.click("#refresh")
+        expect(page.locator("#meta")).to_contain_text("已是最新")
+        expect(cards.first).not_to_contain_text("缓存")
+        page.goto("https://example.invalid/login?next=https://example.org/")
+        page.fill("#pwd", "fixture")
+        page.click("#btn")
+        expect(page).to_have_url("https://example.invalid/")
+        expect(page.locator("#dateToday")).to_have_attribute("aria-pressed", "true")
     assert not errors, errors
     page.close()
     print(root.name, "OK")

@@ -80,6 +80,8 @@ iPhone 主屏幕 → 资讯首页 → 选择条件 → 查询 → 展开文章 �
 
 主机上的服务进程负责网页端的定时更新。iPhone 通过网页读取结果。Web Push 需要用户授权并订阅，添加图标本身不会启用通知。Android 的 WorkManager 任务在 Android 设备上独立运行。
 
+从网页每日通知进入时，日期自动选「不限」，重新登录后也保留该选择。推送统计会在 180 天内按链接去重。某个栏目暂时抓不到文章时，页面会标记沿用的缓存，可在设置中查看受影响的栏目。详见[升级与验证步骤](web/README.md#部署与升级检查)。
+
 ## 网页服务部署
 
 推荐使用 Python 3.11 或 3.12。从仓库根目录运行以下 PowerShell 命令。已有服务的主机上，请先在独立副本验证，避免两个调度器写入同一份缓存。
@@ -195,6 +197,8 @@ adb install -r .\app\build\outputs\apk\debug\app-debug.apk
 ### 前端交互
 
 安装 Python Playwright 后，在已安装 Edge 的电脑上运行 `python tests/check_ui.py --channel msedge`。脚本用模拟数据检查网页和 Android 内嵌页的查询、刷新、日期范围和空结果。可加 `--shots web/.shots/query-preview` 保存预览图。
+
+在仓库根目录运行 `node --test tests/test_notifications.cjs`，用模拟窗口验证每日通知的跳转和窗口复用。浏览器测试还覆盖登录过期后的日期选择、缓存提示和栏目恢复。这些测试不会向真实设备发送通知。
 
 ### Android 工程
 

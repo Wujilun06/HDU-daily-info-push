@@ -77,13 +77,13 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || '/';
+  const target = event.notification.data?.url === '/?all=1' ? '/?all=1' : '/';
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clients) => {
       for (const c of clients) {
-        if (c.url.indexOf(self.location.origin) === 0 && 'focus' in c) {
-          c.navigate(target);
-          return c.focus();
+        if (new URL(c.url).origin === self.location.origin && 'navigate' in c) {
+          const opened = await c.navigate(target).catch(() => null);
+          if (opened) return opened.focus();
         }
       }
       if (self.clients.openWindow) return self.clients.openWindow(target);
