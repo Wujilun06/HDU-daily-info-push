@@ -48,24 +48,39 @@ class WebTest(unittest.TestCase):
                 return client.get(base + path, timeout=4, allow_redirects=False)
 
             self.assertTrue(get("/api/health").json()["ok"])
-            self.assertEqual(get("/").status_code, 302)
+            for path in ("/", "/index.html", "/app.js", "/bridge.js", "/styles.css"):
+                response = get(path)
+                self.assertEqual(response.status_code, 302, path)
+                self.assertEqual(response.headers["Location"], "/login")
             self.assertEqual(get("/login").status_code, 200)
             self.assertEqual(get("/api/state").status_code, 401)
-            self.assertEqual(get("/icons/unknown.png").status_code, 404)
+            for path in ("/sw.js", "/manifest.webmanifest", "/favicon.ico",
+                         "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"):
+                self.assertEqual(get(path).status_code, 200, path)
+            for icon in get("/manifest.webmanifest").json()["icons"]:
+                self.assertEqual(get("/" + icon["src"].lstrip("/")).status_code, 200)
+            # 文件确实存在时，未登记的图标也不能被公开。
+            icons = self.data / "icons"
+            icons.mkdir()
+            (icons / "unknown.png").write_bytes(b"private fixture")
+            with patch.object(server, "WEB_DIR", str(self.data)):
+                self.assertEqual(get("/icons/unknown.png").status_code, 404)
             login = base + "/api/auth/login"
             self.assertEqual(client.post(login, json={"password": "invalid"}, timeout=4).status_code, 401)
             self.assertEqual(client.post(login, json={"password": auth.password()}, timeout=4).status_code, 200)
-            for url in ("/", "/bridge.js", "/app.js", "/styles.css", "/sw.js"):
+            for url in ("/", "/?all=1", "/index.html", "/bridge.js", "/app.js", "/styles.css", "/sw.js"):
                 self.assertEqual(get(url).status_code, 200, url)
-            for icon in get("/manifest.webmanifest").json()["icons"]:
-                self.assertEqual(get("/" + icon["src"].lstrip("/")).status_code, 200)
-            for path in ("/server.py", "/data/sessions.json", "/start_hidden.ps1", "/auth.py"):
+            for path in ("/server.py", "/data/sessions.json", "/start_hidden.ps1", "/auth.py",
+                         "/README.md", "/login.html", "/push.py", "/requirements.txt"):
                 self.assertEqual(get(path).status_code, 404, path)
+            with patch.object(server, "WEB_DIR", str(self.data)):
+                self.assertEqual(get("/icons/unknown.png").status_code, 404)
             with patch.object(server, "refresh", return_value=[]) as refresh:
                 self.assertEqual(get("/api/state").json()["articles"], [])
                 refresh.assert_called_once()
             client.post(base + "/api/auth/logout", json={}, timeout=4)
             self.assertEqual(get("/api/state").status_code, 401)
+            self.assertEqual(get("/app.js").status_code, 302)
 
     def test_fetch_filters_duplicates_and_updates_cache(self):
         sources = server.builtin_sources(server.load_config())

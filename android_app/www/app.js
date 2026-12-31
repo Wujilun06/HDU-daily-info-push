@@ -8,8 +8,8 @@
   var APP_BUILD = 1;
 
   var state = {
-    articles: [], filter: 'all', kw: '', loggedIn: true, lastUpdate: '',
-    dateFrom: '', dateTo: '', debug: false,
+    articles: [], loggedIn: true, lastUpdate: '',
+    debug: false,
     notify: { enabled: true, hour: 9, minute: 0 },
     // 用户自定义数据源（[{name, url, vpn}]，与原生 hdu_prefs 里的 custom_sources 同步）
     sources: [],
@@ -73,27 +73,26 @@
     }
   }
 
-  function todayStr() {
+  function todayStr(offset) {
     var d = new Date();
-    return d.getFullYear() + '-' +
-      ('0' + (d.getMonth() + 1)).slice(-2) + '-' +
-      ('0' + d.getDate()).slice(-2);
+    if (offset) d.setDate(d.getDate() + offset);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
   }
 
   function pad2(n) { return ('0' + n).slice(-2); }
   function hhmm(h, m) { return pad2(h) + ':' + pad2(m); }
 
   // ---------- 顶部元信息 ----------
-  // 常态：`已登录 ｜ 更新于 …`
-  // 手动点「刷新」后：左半段换成本次结果 —— `新增 3 篇文章 ｜ 更新于 …`
-  //                  无新增时成 —— `当前已是最新信息 ｜ 更新于 …`
+  // 常态：`已登录 · 更新于 …`
+  // 手动点「刷新」后：左半段换成本次结果 —— `新增 3 篇文章 · 更新于 …`
+  //                  无新增时成 —— `当前已是最新信息 · 更新于 …`
   // （登录失效优先级最高，此时整行只显示登录提示，见下方 loginBar）
   function setMeta() {
     if (!state.loggedIn) {
       $('#meta').textContent = '登录已失效，请重新登录';
     } else {
       var left = state.refreshNote || '已登录';
-      $('#meta').textContent = left + ' ｜ 更新于 ' + (state.lastUpdate || '—');
+      $('#meta').textContent = left + ' · 更新于 ' + (state.lastUpdate || '—');
     }
     $('#loginBar').style.display = state.loggedIn ? 'none' : 'flex';
     if (!$('#settingsPanel').hidden) renderSettings();
@@ -118,21 +117,84 @@
     return n;
   }
 
-  // ---------- 分类筛选胶囊 ----------
+  // ---------- 文章来源 ----------
+  // 表单保存待查询的条件。只有显式提交时才更新列表使用的快照。
+  var applied;
+  var submitted = false;
+
+  function readQuery() {
+    return {
+      filter: $('#filters').value,
+      kw: $('#search').value.trim(),
+      dateFrom: $('#dateFrom').value,
+      dateTo: $('#dateTo').value
+    };
+  }
+
+  function updateStatus() {
+    var draft = readQuery();
+    var pending = Object.keys(draft).some(function (key) { return draft[key] !== applied[key]; });
+    $('#queryStatus').textContent = pending ? '待查询' : (submitted ? '已查询' : '');
+    $('#queryStatus').classList.toggle('pending', pending);
+    $('#clearSearch').hidden = !$('#search').value;
+    $('#dateTo').setCustomValidity(draft.dateTo && draft.dateFrom > draft.dateTo
+      ? '结束日期不能早于起始日期' : '');
+  }
+
+  function submitQuery() {
+    applied = readQuery();
+    submitted = true;
+    $('#search').blur();
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  // 刷新时保留尚未提交的板块，即使该板块暂时没有文章。
   function buildFilters() {
-    var sources = {};
-    state.articles.forEach(function (a) { sources[a.source || a.category || '其他'] = 1; });
-    var keys = Object.keys(sources);
-    var html = '<button data-f="all" class="' + (state.filter === 'all' ? 'active' : '') + '">全部</button>';
-    html += keys.map(function (k) {
-      return '<button data-f="' + esc(k) + '" class="' + (state.filter === k ? 'active' : '') + '">' + esc(k) + '</button>';
-    }).join('');
-    $('#filters').innerHTML = html;
-    Array.prototype.forEach.call($('#filters').querySelectorAll('button'), function (b) {
+    var menu = $('#filters'), selected = menu.value;
+    var cats = new Set();
+    state.articles.forEach(function (a) { cats.add(a.source || a.category || '其他'); });
+    if (selected !== 'all') cats.add(selected);
+    menu.length = 1;
+    cats.forEach(function (key) { menu.add(new Option(key, key)); });
+    menu.value = selected;
+  }
+
+  function setPeriod(id) {
+    var custom = id === 'dateCustom';
+    $('#dateRange').hidden = !custom;
+    $('#dateCustom').setAttribute('aria-expanded', String(custom));
+    document.querySelectorAll('.period button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.id === id));
+    });
+    if (!custom) {
+      var end = id === 'dateAll' ? '' : todayStr();
+      $('#dateFrom').value = id === 'dateWeek' ? todayStr(-6) : end;
+      $('#dateTo').value = end;
+    }
+  }
+
+  function wireQuery(initialPeriod) {
+    var form = $('#queryForm');
+    setPeriod(initialPeriod);
+    applied = readQuery();
+    updateStatus();
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      submitQuery();
+    });
+    form.addEventListener('input', updateStatus);
+    form.addEventListener('change', updateStatus);
+    document.querySelectorAll('.period button').forEach(function (b) {
       b.addEventListener('click', function () {
-        state.filter = b.getAttribute('data-f');
-        buildFilters(); render();
+        setPeriod(b.id);
+        updateStatus();
       });
+    });
+    $('#clearSearch').addEventListener('click', function () {
+      $('#search').value = '';
+      $('#search').focus();
+      updateStatus();
     });
   }
 
@@ -152,40 +214,19 @@
   }
 
   function inDateRange(a) {
-    if (!state.dateFrom && !state.dateTo) return true;
+    if (!applied.dateFrom && !applied.dateTo) return true;
     var d = pubDate(a);
-    if (!d) return false;   // 取不到发布日期的文章只在「全部」里出现，不冒充今天
-    if (state.dateFrom && d < state.dateFrom) return false;
-    if (state.dateTo && d > state.dateTo) return false;
+    if (!d) return false;   // 取不到发布日期的文章只在日期「不限」时出现，不冒充今天
+    if (applied.dateFrom && d < applied.dateFrom) return false;
+    if (applied.dateTo && d > applied.dateTo) return false;
     return true;
-  }
-
-  function syncDateInputs() {
-    $('#dateFrom').value = state.dateFrom || '';
-    $('#dateTo').value = state.dateTo || '';
-    // 快捷按钮选中态：默认（打开即）为「今天」，即只看今日新增
-    var bt = $('#dateToday'), ba = $('#dateAll');
-    if (bt) bt.classList.toggle('active', isTodayRange());
-    if (ba) ba.classList.toggle('active', !state.dateFrom && !state.dateTo);
-  }
-
-  function setRange(from, to) {
-    state.dateFrom = from || '';
-    state.dateTo = to || '';
-    syncDateInputs();
-    render();
-  }
-
-  function isTodayRange() {
-    var t = todayStr();
-    return state.dateFrom === t && state.dateTo === t;
   }
 
   // ---------- 列表可见集（含日期筛选 + 按发布日从近到远排序） ----------
   function visible() {
     var list = state.articles.filter(function (a) {
-      var f = state.filter === 'all' || (a.source || a.category) === state.filter;
-      var k = !state.kw || (a.title || '').indexOf(state.kw) >= 0 || (a.summary || '').indexOf(state.kw) >= 0;
+      var f = applied.filter === 'all' || (a.source || a.category || '其他') === applied.filter;
+      var k = !applied.kw || (a.title || '').indexOf(applied.kw) >= 0 || (a.summary || '').indexOf(applied.kw) >= 0;
       return f && k && inDateRange(a);
     });
     list.sort(function (x, y) {
@@ -198,36 +239,83 @@
     return list;
   }
 
+  function renderSummary(count) {
+    var q = applied;
+    var from = q.dateFrom, to = q.dateTo, today = todayStr();
+    var details = [];
+    var title = '查询结果';
+    if (!from && !to) {
+      if (q.filter === 'all' && !q.kw) title = '全部资讯';
+      else details.push('日期不限');
+    } else if (from === today && to === today) title = '今日资讯';
+    else if (from === todayStr(-6) && to === today) title = '近 7 天资讯';
+    else details.push(from === to ? from : (from || '不限') + ' 至 ' + (to || '不限'));
+    if (q.filter !== 'all') details.push(q.filter);
+    if (q.kw) details.push('“' + q.kw + '”');
+    $('#resultTitle').textContent = title;
+    $('#resultCount').textContent = count + ' 篇';
+    $('#appliedFilters').textContent = details.join(' · ');
+    updateStatus();
+  }
+
+  function renderEmpty(main) {
+    var q = applied;
+    var plain = !q.kw && q.filter === 'all';
+    var today = plain && q.dateFrom === todayStr() && q.dateTo === todayStr();
+    var canReset = !plain || q.dateFrom || q.dateTo;
+    main.innerHTML = '<div class="empty">' +
+      '<svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="40"/>' +
+      '<path d="M24 42V23a3 3 0 0 1 3-3h26a3 3 0 0 1 3 3v19M32 29h16M32 36h10"/>' +
+      '<path d="M24 36l-6 10v10a4 4 0 0 0 4 4h36a4 4 0 0 0 4-4V46l-6-10M18 46h14a8 8 0 0 0 16 0h14"/></svg>' +
+      '<h3>' + (today ? '今天暂无新文章' : canReset ? '没有符合条件的文章' : '暂无文章') + '</h3>' +
+      (canReset ? '<button id="showAll">查看全部文章</button>' : '') +
+      (bridge ? '<button id="retry">手动刷新</button>' : '') + '</div>';
+    if (canReset) $('#showAll').addEventListener('click', function () {
+      $('#queryForm').reset();
+      setPeriod('dateAll');
+      buildFilters();
+      submitQuery();
+    });
+    if (bridge) $('#retry').addEventListener('click', function () { doRefresh(true); });
+  }
+
   // ---------- 渲染 ----------
   function render() {
     var list = visible();
     var main = $('#list');
-    if (!list.length) {
-      var today = isTodayRange();
-      main.innerHTML = '<div class="empty">' + (today ? '今天暂无新文章' : '当前条件下暂无文章') +
-        (today ? '<br><button id="showAll">查看全部文章</button>' : '') +
-        (bridge ? '<br><button id="retry">手动刷新</button>' : '') + '</div>';
-      var sa = $('#showAll'); if (sa) sa.addEventListener('click', function () { setRange('', ''); });
-      // 空列表里的「手动刷新」同属用户主动行为，同样报告本次结果
-      var r = $('#retry'); if (r) r.addEventListener('click', function () { doRefresh(true); });
-      return;
-    }
+    renderSummary(list.length);
+    if (!list.length) return renderEmpty(main);
     main.innerHTML = list.map(function (a, i) {
       var src = a.source || a.category || '';
       var c = catColor(src);
       return '<article class="card" data-i="' + i + '">' +
-        '<div class="chead"><div class="ctitle">' + esc(a.title) + '</div></div>' +
-        '<div class="csub">' +
-        '<span class="ctag" style="background:' + c[0] + ';color:' + c[1] + '">' + esc(src) + '</span>' +
-        '<span class="date">' + esc(a.published || '') + '</span>' +
-        '</div>' +
-        '<div class="cdetail"><p>' + esc(a.summary || '') + '</p>' +
-        '<a class="orig" href="' + esc(toWebvpn(a.link)) + '" target="_blank" rel="noopener">前往原文</a></div>' +
-        '</article>';
+        '<button type="button" class="chead" aria-expanded="false" aria-controls="detail-' + i + '">' +
+        '<span class="badge" style="--tint:' + c[0] + ';--symbol:' + c[1] + '">' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + articleIcon(src) + '"/></svg></span>' +
+        '<span class="copy"><span class="ctitle">' + esc(a.title) + '</span>' +
+        '<span class="csub"><span class="ctag">' + esc(src) + '</span>' +
+        '<span class="date">' + esc(pubDate(a)) + '</span></span></span>' +
+        '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>' +
+        '<div class="cdetail" id="detail-' + i + '" hidden><p>' + esc(a.summary || '') + '</p>' +
+        '<a class="orig" href="' + esc(toWebvpn(a.link)) + '" target="_blank" rel="noopener">前往原文' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a></div></article>';
     }).join('');
-    Array.prototype.forEach.call(main.querySelectorAll('.card'), function (c) {
-      c.querySelector('.chead').addEventListener('click', function () { c.classList.toggle('open'); });
+    main.querySelectorAll('.chead').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var detail = button.nextElementSibling;
+        detail.hidden = !detail.hidden;
+        button.setAttribute('aria-expanded', String(!detail.hidden));
+      });
     });
+  }
+
+  function articleIcon(src) {
+    if (/通知|公告/.test(src)) return 'M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20a2.5 2.5 0 0 0 4 0';
+    if (/教学|课程/.test(src)) return 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14';
+    if (/研究生|招生|教育/.test(src)) return 'M1 9 12 4l11 5-11 5zM5 11v6q7 5 14 0v-6m3-1v6';
+    if (/就业|工作/.test(src)) return 'M9 7V4h6v3M3 7h18v13H3zM3 12q9 4 18 0M12 13v3';
+    if (/科研/.test(src)) return 'M8 3h8m-6 0v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8';
+    return 'M5 3h13v16a2 2 0 0 0 4 0V8h-4m2 13H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M7 8h7m-7 4h7m-7 4h4';
   }
 
   // ---------- 数据注入 ----------
@@ -643,29 +731,11 @@
 
   // ---------- 初始化 ----------
   function init() {
-    // 默认日期范围 = 今天
-    state.dateFrom = todayStr();
-    state.dateTo = todayStr();
-    syncDateInputs();
+    wireQuery('dateToday');
 
     // 手动刷新：报告本次抓取结果（新增 x 篇 / 已是最新）
     $('#refresh').addEventListener('click', function () { doRefresh(true); });
     $('#login').addEventListener('click', doLogin);
-    $('#search').addEventListener('input', function (e) { state.kw = e.target.value.trim(); render(); });
-
-    // 日期筛选
-    $('#dateFrom').addEventListener('change', function (e) {
-      state.dateFrom = e.target.value;
-      if (state.dateFrom && state.dateTo && state.dateFrom > state.dateTo) state.dateTo = state.dateFrom;
-      syncDateInputs(); render();
-    });
-    $('#dateTo').addEventListener('change', function (e) {
-      state.dateTo = e.target.value;
-      if (state.dateFrom && state.dateTo && state.dateFrom > state.dateTo) state.dateFrom = state.dateTo;
-      syncDateInputs(); render();
-    });
-    $('#dateToday').addEventListener('click', function () { setRange(todayStr(), todayStr()); });
-    $('#dateAll').addEventListener('click', function () { setRange('', ''); });
 
     // 设置面板
     $('#settings').addEventListener('click', openSettings);
@@ -696,7 +766,10 @@
         bridge.addListener('articles', function (e) { applyData(e); });
         bridge.addListener('loginState', function (e) { if (e && e.loggedIn === false) showLogin(); });
       }
-      bridge.getArticles().then(applyData).catch(function () { setMeta(); });
+      bridge.getArticles().then(applyData).catch(function () {
+        $('#meta').textContent = '加载失败，请刷新重试';
+        render();
+      });
     } else {
       loadFallback();
     }

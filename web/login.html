@@ -4,18 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>登录 · HDU 信息整合</title>
-<meta name="theme-color" content="#ededed">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#e9f2ff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111b2a">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
   :root {
-    --oc-bg: #ededed; --oc-sub: #7a7a7a; --oc-line: #dcdcdc;
-    --oc-green: #95ec69; --oc-danger: #cf3b3b; --oc-text: #191919;
-    color-scheme: light;
+    --bg: #f2f4f8; --wash: #e9f2ff; --field: #fff; --ink: #151b26;
+    --sub: #5f6b7e; --danger: #ba2828; --track: #dce6f3;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #090b10; --wash: #111b2a; --field: #252d3a; --ink: #f4f6fa;
+      --sub: #a7b2c4; --danger: #ff9494; --track: #1a2434;
+    }
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
   body {
-    margin: 0; background: var(--oc-bg); color: var(--oc-text);
+    margin: 0; background: linear-gradient(var(--wash),var(--bg)) fixed; color: var(--ink);
     font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
     -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%;
   }
@@ -24,25 +31,25 @@
     min-height: 100vh; min-height: 100dvh; padding: 24px;
   }
   .login-logo {
-    width: 88px; height: 88px; border-radius: 22px;
+    width: 88px; height: 88px; border-radius: 50%; background: white;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
   }
-  .login h1 { margin: 18px 0 4px; font-size: 20px; font-weight: 600; }
-  .login-sub { margin: 0 0 28px; font-size: 13px; color: var(--oc-sub); }
+  .login h1 { margin: 18px 0 4px; font-size: 26px; }
+  .login-sub { margin: 0 0 28px; font-size: 14px; color: var(--sub); }
   .login form { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 320px; }
   .login input {
-    height: 48px; padding: 0 14px; border: 1px solid var(--oc-line);
-    border-radius: 10px; background: #fff;
+    height: 48px; padding: 0 20px; border: 1px solid var(--track);
+    border-radius: 24px; background: var(--field); color: var(--ink);
     /* 16px 是 iOS 不缩放输入框的门槛 */
     font-size: 16px; outline: none;
   }
-  .login input:focus { border-color: var(--oc-green); }
+  .login input:focus { border-color: #0665d9; box-shadow: 0 0 0 3px var(--track); }
   .login button[type='submit'] {
-    height: 48px; border: 0; border-radius: 10px;
-    background: var(--oc-green); color: #111; font-size: 16px; font-weight: 600;
+    height: 48px; border: 0; border-radius: 24px; cursor: pointer;
+    background: #0665d9; color: white; font-size: 16px; font-weight: 600;
   }
-  .login button[type='submit']:disabled { background: #d8d8d8; color: #999; }
-  .login-error { min-height: 18px; margin: 0; font-size: 13px; color: var(--oc-danger); }
+  .login button[type='submit']:disabled { background: var(--track); color: var(--sub); cursor: default; }
+  .login-error { min-height: 18px; margin: 0; font-size: 13px; color: var(--danger); }
 </style>
 </head>
 <body>
@@ -51,9 +58,9 @@
   <h1>HDU 信息整合</h1>
   <p class="login-sub">杭电每日更新，点开就能看</p>
   <form id="loginForm">
-    <input id="pwd" type="password" placeholder="密码" autocomplete="current-password" autofocus>
+    <input id="pwd" type="password" aria-label="密码" placeholder="密码" autocomplete="current-password" autofocus>
     <button id="btn" type="submit" disabled>登录</button>
-    <p class="login-error" id="err"></p>
+    <p class="login-error" id="err" role="alert"></p>
   </form>
 </div>
 <script>

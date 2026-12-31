@@ -69,6 +69,27 @@ except Exception as _e:  # noqa: BLE001
 
 LOGIN_HTML = os.path.join(WEB_DIR, "login.html")
 
+# 仅这些资源可在登录前加载。根路径图标是浏览器和 iOS 的探测地址。
+PUBLIC_ASSETS = {
+    "/sw.js": "sw.js",
+    "/manifest.webmanifest": "manifest.webmanifest",
+    "/favicon.ico": "icons/favicon.ico",
+    "/apple-touch-icon.png": "icons/apple-touch-icon.png",
+    "/apple-touch-icon-precomposed.png": "icons/apple-touch-icon.png",
+    "/icons/favicon.ico": "icons/favicon.ico",
+    "/icons/apple-touch-icon.png": "icons/apple-touch-icon.png",
+    "/icons/icon-192.png": "icons/icon-192.png",
+    "/icons/icon-512.png": "icons/icon-512.png",
+    "/icons/icon-512-maskable.png": "icons/icon-512-maskable.png",
+}
+APP_ASSETS = {
+    "/": "index.html",
+    "/index.html": "index.html",
+    "/app.js": "app.js",
+    "/bridge.js": "bridge.js",
+    "/styles.css": "styles.css",
+}
+
 CONFIG_PATH = os.path.join(DD_DIR, "config.yaml")
 if not os.path.exists(CONFIG_PATH):
     CONFIG_PATH = os.path.join(DD_DIR, "config.example.yaml")
@@ -617,10 +638,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/login":
             self.serve_login()
             return
-        # 这些必须公开：iOS 探测根路径图标、Service Worker 注册、manifest 解析
-        if path in ("/favicon.ico", "/sw.js", "/manifest.webmanifest",
-                    "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png") \
-                or path.startswith("/icons/"):
+        if path in PUBLIC_ASSETS or path.startswith("/icons/"):
             self.serve_static(path)
             return
         if path == "/api/health":
@@ -742,26 +760,14 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- 静态文件 ----
     def serve_static(self, path):
-        if path in ("", "/"):
-            path = "/index.html"
-        elif path == "/favicon.ico":
-            path = "/icons/favicon.ico"   # 浏览器默认探测根路径
-        elif path in ("/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"):
-            path = "/icons/apple-touch-icon.png"   # iOS 默认探测根路径
-        rel = path.lstrip("/").replace("\\", "/")
-        # Only public assets are served, even to authenticated clients.
-        if rel not in {"index.html", "app.js", "bridge.js", "styles.css",
-                       "sw.js", "manifest.webmanifest", "icons/favicon.ico",
-                       "icons/apple-touch-icon.png", "icons/icon-192.png",
-                       "icons/icon-512.png", "icons/icon-512-maskable.png"}:
+        # 不把请求路径拼进文件名。即使登录后也不能读取源码、配置或运行数据。
+        rel = PUBLIC_ASSETS.get(path) or APP_ASSETS.get(path)
+        if rel is None:
             self.send_text("404 not found", 404)
             return
-        target = os.path.realpath(os.path.join(WEB_DIR, rel))
-        web_root = os.path.realpath(WEB_DIR)
-        if not (target == web_root or target.startswith(web_root + os.sep)):
-            self.send_text("403 forbidden", 403)
-            return
-        if not os.path.isfile(target):
+        target = os.path.normpath(os.path.join(os.path.realpath(WEB_DIR), rel))
+        # 资源文件或图标目录指向其他位置时也拒绝提供。
+        if os.path.realpath(target) != target or not os.path.isfile(target):
             self.send_text("404 not found", 404)
             return
         ctype = mimetypes.guess_type(target)[0] or "application/octet-stream"
